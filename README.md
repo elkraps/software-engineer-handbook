@@ -1,120 +1,66 @@
-# dotnet-handbook — структурированные конспекты по .NET для подготовки к собеседованию
-
 <div align="center">
 
-> Собираю большой учебный репозиторий для backend разработчика и комьюнити вокруг него — конспекты, вакансии, курсы и полезные видео, все в одном месте.
-> 
-> Поставь ⭐ репозиторию и подпишись на [тг-канал](https://t.me/elkraps_sandbox), чтобы не пропустить обновления.
+<h1>Software Engineer Handbook</h1>
+
+<p>Конспекты, инженерные практики и маршруты обучения.<br>От устройства платформы до архитектуры систем.</p>
+
+<p><strong>C# / .NET · Backend · Architecture · AI</strong><br><sub>В планах — Go и Python</sub></p>
 
 [![Telegram](https://img.shields.io/badge/Telegram-@elkraps__sandbox-26A5E4?logo=telegram&logoColor=white)](https://t.me/elkraps_sandbox)
-[![GitHub stars](https://img.shields.io/github/stars/elkraps/dotnet-backend-handbook?style=social)](https://github.com/elkraps/dotnet-backend-handbook)
+
+[Начать изучение](#с-чего-начать) · [База знаний](#база-знаний) · [Как внести вклад](#как-внести-вклад)
 
 </div>
 
 ---
 
-### Данный проект будет содержать или уже содержит: 
-- Конспекты для подготовки к .NET собеседованию, либо к его глубокому изучению. Каждая папка — одна тема, разбитая на файлы по одному концепту. Читаются за один присест, содержат Mermaid-диаграммы, реальные C# примеры и разбор внутреннего устройства.
-- Полезные видео-материалы.
-- Бесплатные курсы по углубленному изучению тем, необходимых backend разработчику.
-- Книги по IT.
-- Полезные статьи и другие материалы.
-- Компании и их вакансии для .NET разработчиков.
+## С чего начать
 
-### В планах так же добавить:
-- Конспекты по python, golang
-- Skill для проверки и доработки резюме
-
----
-
-## Навигация
-
-[Каталог тем](#topics) · [Чеклист собеседования](./INTERVIEW_CHECKLIST.md) · [Полезные материалы](#resources)
-
-| Задача | Маршрут чтения |
+| Хочу | Куда перейти |
 |---|---|
-| Повторить основу .NET | [CLR](./clr-fundamentals/README.md) → [async/await](./async-await/README.md) → [синхронизация](./synchronization-primitives/README.md) → [TPL](./tpl-parallel/README.md) |
-| Разобрать backend-запрос | [Pipeline](./aspnet-pipeline/README.md) → [Web API](./web-api-protocols/00-README.md) → [EF/LINQ](./ef-linq-data-access/00-README.md) → [БД](./database-internals/00-README.md) |
-| Проверить корректность и производительность | [Проектирование](./oop-and-design/README.md) → [Testing](./testing/README.md) → [Caching](./caching/README.md) |
-| Подготовиться к архитектурному интервью | [Микросервисы](./microservices/README.md) → [чеклист](./INTERVIEW_CHECKLIST.md) |
+| Изучить платформу C#/.NET | [C# и .NET](languages/csharp-dotnet/README.md) |
+| Пройти последовательный путь .NET backend | [Маршрут обучения](learning-paths/dotnet-backend.md) |
+| Разобраться в общих backend-механизмах | [Основы backend](learning-paths/backend-fundamentals.md) |
+| Лучше проектировать системы | [Архитектура](architecture/README.md) |
+| Улучшить практику разработки | [Инженерные практики](engineering/README.md) |
+| Подготовиться к собеседованию | [Подготовка к интервью](career/interviews/README.md) |
+| Найти книги, курсы и статьи | [Полезные ресурсы](resources/README.md) |
+| Найти предложения работы | [Поиск работы](career/job-search.md) · [Вакансии](resources/vacancies.md) |
 
-**Группы:** [Runtime](#runtime) · [Данные](#data) · [Кэш](#cache) · [API](#api) · [Проектирование](#design) · [Тестирование](#testing) · [Архитектура](#architecture) · [LLM и агенты](#llm).
+## База знаний
 
-<a id="topics"></a>
-## Темы
+| Раздел | Что внутри |
+|---|---|
+| [Фундамент](fundamentals/README.md) | ООП, SOLID, GRASP и принципы проектирования |
+| [C# и .NET](languages/csharp-dotnet/README.md) | CLR, async/await, многопоточность, ASP.NET Core, LINQ и EF Core |
+| [Backend](backend/README.md) | API, базы данных, кеширование и примеры реализации на .NET |
+| [Архитектура](architecture/README.md) | Паттерны, микросервисы, распределённые системы и надёжность |
+| [Инженерные практики](engineering/README.md) | Подходы к тестированию, тестовые данные, xUnit и антипаттерны |
+| [AI и агенты](ai/README.md) | LLM, tool use, harness, MCP, RAG и память |
 
-<a id="runtime"></a>
-### Рантайм и основы
+## Маршруты обучения
 
-| Тема | Описание |
-|------|----------|
-| [CLR Fundamentals](./clr-fundamentals/README.md) | Как работает CLR, JIT, типы данных, стек и куча, GC, финализация, интерфейсы. Фундамент для всех остальных тем. |
-| [Async/Await](./async-await/README.md) | State machine под капотом `async/await`, ThreadPool, Task, SynchronizationContext, ValueTask, CancellationToken, антипаттерны. |
-| [Synchronization Primitives](./synchronization-primitives/README.md) | Memory model, `lock`, Monitor, `SemaphoreSlim`, `ReaderWriterLockSlim`, Interlocked, volatile, lock-free алгоритмы, concurrent коллекции. |
-| [TPL & Parallel](./tpl-parallel/README.md) | `Task.Run`, `Parallel.For`, PLINQ, TPL Dataflow, партиционирование, паттерны конвейеров и MapReduce. |
+Маршруты задают порядок изучения и ссылаются на конспекты из разных разделов.
 
-<a id="data"></a>
-### Данные и доступ к БД
+- [.NET backend](learning-paths/dotnet-backend.md)
+- [Основы backend-разработки](learning-paths/backend-fundamentals.md)
 
-| Тема | Описание |
-|------|----------|
-| [EF Core + LINQ](./ef-linq-data-access/00-README.md) | IQueryable vs IEnumerable, Change Tracker, LINQ→SQL трансляция, N+1, Include/Select, связи, Fluent API, Dapper. |
-| [Database Internals](./database-internals/00-README.md) | PostgreSQL под капотом: MVCC, транзакции, изоляция, блокировки, B-tree/GIN индексы, JOIN алгоритмы, шардирование, репликация, HA. |
+## Карьера и ресурсы
 
-<a id="cache"></a>
-### Кеширование
+- [Подготовка к собеседованиям](career/interviews/README.md)
+- [Поиск работы](career/job-search.md) · [Вакансии](resources/vacancies.md)
+- [Книги](resources/books.md) · [Курсы](resources/courses.md) · [Статьи](resources/articles.md) · [Видео](resources/videos.md)
 
-| Тема | Описание |
-|------|----------|
-| [Caching](./caching/README.md) | Уровни и стратегии кеша, TTL/LRU/LFU, Memcached, Redis, .NET, инвалидация, stampede и практические паттерны. |
+## Как пользоваться
 
-<a id="api"></a>
-### Веб и API
+Для последовательного изучения выбери маршрут обучения. Для конкретного вопроса открой нужный раздел.
 
-| Тема | Описание |
-|------|----------|
-| [ASP.NET Core Pipeline](./aspnet-pipeline/README.md) | Kestrel, жизненный цикл запроса, middleware, routing, model binding, DI, конфигурация, фоновые сервисы, фильтры. |
-| [Web API Protocols](./web-api-protocols/00-README.md) | REST, gRPC/Protobuf, GraphQL/HotChocolate, OData — принципы, .NET реализация, сравнение и дерево выбора. |
+Внутри тематических разделов есть оглавления и порядок чтения. Конспекты содержат объяснения механизмов, Mermaid-диаграммы, примеры и разбор ограничений. Текущие примеры преимущественно написаны на C#/.NET.
 
-<a id="design"></a>
-### Проектирование
-
-| Тема | Описание |
-|------|----------|
-| [ООП, SOLID, GRASP, паттерны](./oop-and-design/README.md) | 4 принципа ООП, SOLID, GRASP, GoF-паттерны (порождающие/структурные/поведенческие), коллекции .NET, антипаттерны. |
-
-<a id="testing"></a>
-### Тестирование
-
-| Тема | Описание |
-|------|----------|
-| [Testing](./testing/README.md) | Пирамида тестов, AAA/FIRST, test doubles, unit- и integration-тесты, тестовые данные, coverage/mutation, xUnit и антипаттерны. |
-
-<a id="architecture"></a>
-### Архитектура распределённых систем
-
-| Тема | Описание |
-|------|----------|
-| [Микросервисы](./microservices/README.md) | Архитектурные парадигмы, коммуникация, паттерны данных (CQRS/Event Sourcing), reliability (Polly), Saga/Outbox, Gateway/Discovery, observability, deployment, антипаттерны. |
-
-<a id="llm"></a>
-### LLM и агенты
-
-| Тема | Описание |
-|------|----------|
-| [LLM, агенты и harness](./llm-agents/README.md) | Токены, Transformer, обучение, inference, tool use, harness, подагенты, MCP, RAG, память и надёжность. |
-
-<a id="resources"></a>
-## Полезные материалы
-
-| Раздел | Описание |
-|--------|----------|
-| [Вакансии](./resources/vacancies.md) | Ссылки на вакансии, которые показались интересными |
-| [Видео](./resources/videos.md) | Полезные видео из процесса обучения |
-| [Курсы](./resources/courses.md) | Ссылки на курсы |
-| [Книги](./resources/books.md) | Полезные книги по .NET и смежным темам |
-| [Статьи](./resources/articles.md) | Полезные статьи и другие материалы |
+Общая теория и реализации на .NET в некоторых существующих конспектах пока находятся вместе. Оглавления разделов помогают найти эти материалы без дублирования.
 
 ## Как внести вклад
 
-Репозиторий открыт для дополнений: нашёл полезную вакансию, видео, курс, книгу, статью или хочешь поправить/дополнить конспект — открывай PR. Для ссылок в `resources/` добавляй строку по образцу существующих в таблице. Шаблон PR с чек-листом подставится автоматически.
+Нашёл ошибку, хочешь дополнить конспект или предложить полезный материал — открывай issue или pull request.
+
+Для ссылок в `resources/` добавляй строку по образцу существующей таблицы и проверяй, нет ли дубликата. Для конспектов сохраняй формат тематического раздела и обновляй его оглавление. Шаблон PR с чеклистом подставится автоматически.
