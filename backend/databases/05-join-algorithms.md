@@ -1,16 +1,19 @@
+[Главная](../../README.md) → [Backend](../README.md) → [Database Internals](README.md) → JOIN: типы и алгоритмы PostgreSQL
+
 # JOIN: типы и алгоритмы PostgreSQL
 
 > JOIN — это не просто SQL-синтаксис. За каждым JOIN planеr выбирает один из трёх алгоритмов. Неправильный — и запрос тормозит на миллионах строк.
 
 ## Содержание
+
 - [Типы JOIN](#типы-join)
+- [Кратность результата и условие соединения](#кратность-результата-и-условие-соединения)
 - [Алгоритмы JOIN в PostgreSQL](#алгоритмы-join-в-postgresql)
 - [Как planner выбирает алгоритм](#как-planner-выбирает-алгоритм)
 - [N+1 проблема](#n1-проблема)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
+- [Реализация](#реализация)
 
 ## Типы JOIN
 
@@ -54,7 +57,7 @@ SELECT o.id, u.name
 FROM orders o
 LEFT JOIN users u ON o.user_id = u.id;
 
--- Антипаттерн: LEFT JOIN + WHERE IS NULL — только НЕ совпавшие из A
+-- Anti-join: retain rows from A with no match in B.
 SELECT o.id
 FROM orders o
 LEFT JOIN users u ON o.user_id = u.id
@@ -62,6 +65,12 @@ WHERE u.id IS NULL;  -- заказы с удалённым пользовате�
 ```
 
 ---
+
+## Кратность результата и условие соединения
+
+Модель множеств выше показывает совпадение ключей, но SQL сохраняет кратность: один пользователь и три его заказа дают три строки LEFT JOIN. Поэтому `COUNT(*)` после такого соединения считает строки результата, а не пользователей; для числа заказов учитывают nullable ключ заказа или сначала агрегируют заказы.
+
+Условие `WHERE orders.status = 'paid'` после LEFT JOIN исключит строки с NULL и фактически уберёт пользователей без оплаченных заказов. Если нужны все пользователи, ограничение правой стороны помещают в ON. Выбор INNER/LEFT — часть смысла ответа, а Nested Loop/Hash/Merge — способ его вычисления.
 
 ## Алгоритмы JOIN в PostgreSQL
 
@@ -115,7 +124,7 @@ Hash Join (cost=5.00..105.00 rows=1000)
 ```
 
 - Сложность: O(N log N + M log M) для сортировки + O(N + M) для merge
-- **Хорошо:** обе таблицы уже отсортированы (по индексу), диапазонные условия JOIN
+- **Хорошо:** равенство по merge-joinable ключам и входы уже упорядочены либо сортировка оправдана. Произвольный range JOIN не становится Merge Join автоматически.
 - **Плохо:** нужна сортировка если нет индекса — дороже Hash Join
 
 ```
@@ -157,58 +166,15 @@ SET enable_nestloop = off;
 
 Классический антипаттерн в ORM: 1 запрос для списка + N запросов для каждого элемента.
 
-```csharp
-// ❌ N+1: 1 SELECT users + N SELECT orders для каждого пользователя
-var users = await context.Users.ToListAsync();
-foreach (var user in users)
-{
-    // Выполняется отдельный запрос для каждого user!
-    var orders = await context.Orders
-        .Where(o => o.UserId == user.Id)
-        .ToListAsync();
-    Console.WriteLine($"{user.Name}: {orders.Count} orders");
-}
-// 100 пользователей = 101 запрос в БД
-```
+**Как обнаружить N+1:** посчитать SQL-команды на один пользовательский запрос. Для списка 100 пользователей отдельная загрузка заказов каждого даёт 1 + 100 обращений, даже если все 101 запроса по отдельности быстрые.
 
-```csharp
-// ✅ Один JOIN через Include
-var users = await context.Users
-    .Include(u => u.Orders)
-    .ToListAsync();
-// Генерирует: SELECT ... FROM users LEFT JOIN orders ON orders.user_id = users.id
-// 1 запрос вместо 101
-```
-
-```csharp
-// ✅ Явный JOIN с проекцией (когда нужны только некоторые поля)
-var result = await context.Users
-    .Select(u => new
-    {
-        u.Name,
-        OrderCount = u.Orders.Count()
-    })
-    .ToListAsync();
-// Генерирует: SELECT u.name, COUNT(o.id) FROM users u LEFT JOIN orders o ON ...
-```
-
-**Как обнаружить N+1:** включить логирование SQL-запросов:
-
-```csharp
-// В Program.cs
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(connectionString)
-           .EnableSensitiveDataLogging()
-           .LogTo(Console.WriteLine, LogLevel.Information));
-```
-
-Или использовать MiniProfiler / EF Core interceptors.
+Если экрану нужны только число заказов и имя, загружают агрегат. Если нужны сами заказы — выбирают объединение либо пакетную загрузку по набору user_id. Два пакетных запроса не являются N+1: их число не растёт на один запрос для каждой строки. [Варианты EF Core](../../languages/csharp-dotnet/data-access/11-join-algorithms.md).
 
 ---
 
 ## Подводные камни
 
-**Hash Batches > 1 — spill to disk.** Если `work_mem` недостаточно для хеш-таблицы, PostgreSQL разбивает Hash Join на batches — часть данных пишется на диск. Производительность падает кратно.
+**Hash Batches > 1 — spill to disk.** Если `work_mem` недостаточно для хеш-таблицы, PostgreSQL разбивает Hash Join на batches — часть данных пишется на диск. Дополнительный I/O может замедлить запрос; величину эффекта измеряют.
 
 ```sql
 -- Увеличить work_mem для тяжёлого запроса
@@ -218,6 +184,7 @@ EXPLAIN ANALYZE SELECT ...;
 ```
 
 **Картезианский JOIN без условия** — случайно написали CROSS JOIN или пропустили `ON`:
+
 ```sql
 -- Опасно: если забыть ON — декартово произведение!
 SELECT * FROM orders, users;        -- 10000 × 1000 = 10M строк!
@@ -234,3 +201,11 @@ SELECT * FROM orders JOIN users;    -- синтаксическая ошибка
 
 - [04-indexes.md](04-indexes.md) — индексы на join key критичны для Nested Loop
 - [09-query-optimization.md](09-query-optimization.md) — читать EXPLAIN для диагностики JOIN алгоритмов
+
+## Реализация
+
+[EF Core и .NET](../../languages/csharp-dotnet/data-access/11-join-algorithms.md).
+
+---
+
+← [Индексы в PostgreSQL](04-indexes.md) · [Оглавление раздела](README.md) · [Шардирование](06-sharding.md) →

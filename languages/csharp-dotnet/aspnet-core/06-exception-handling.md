@@ -1,16 +1,19 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Exception Handling
+
 # Exception Handling
 
 > Необработанное исключение без явного обработчика возвращает клиенту пустой 500 или HTML-страницу с traceback. Правильная обработка — это Problem Details + типизированные обработчики.
 
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
+
 ## Содержание
+
 - [UseExceptionHandler](#useexceptionhandler)
 - [IExceptionHandler (.NET 8+)](#iexceptionhandler-net-8)
-- [Problem Details (RFC 7807)](#problem-details-rfc-7807)
+- [Problem Details (RFC 9457)](#problem-details-rfc-9457)
 - [Middleware vs MVC-фильтры для ошибок](#middleware-vs-mvc-фильтры-для-ошибок)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## UseExceptionHandler
 
@@ -174,7 +177,7 @@ sequenceDiagram
 
 ---
 
-## Problem Details (RFC 7807)
+## Problem Details (RFC 9457)
 
 Стандарт описания ошибок HTTP API. ASP.NET Core реализует его через `ProblemDetails`:
 
@@ -202,7 +205,7 @@ sequenceDiagram
 builder.Services.AddProblemDetails();
 ```
 
-После этого `[ApiController]` автоматически оборачивает `400`/`405`/`415` ответы в Problem Details. `UseExceptionHandler()` без аргументов тоже использует Problem Details как формат.
+ApiController, exception middleware и status-code pages имеют разные механизмы ответа. AddProblemDetails сам по себе не превращает любой пустой 4xx в Problem Details; нужны соответствующие middleware/результаты и поддерживаемый формат. `UseExceptionHandler()` без аргументов тоже использует Problem Details как формат.
 
 Расширение для кастомных полей:
 
@@ -298,3 +301,7 @@ builder.Services.AddControllers(options =>
 - [03-middleware.md](03-middleware.md) — порядок `UseExceptionHandler` в pipeline
 - [10-filters.md](10-filters.md) — `IExceptionFilter` как MVC-уровень
 - [05-model-binding.md](05-model-binding.md) — валидационные ошибки и Problem Details
+
+---
+
+← [Model Binding и Validation](05-model-binding.md) · [Оглавление раздела](README.md) · [Dependency Injection](07-dependency-injection.md) →

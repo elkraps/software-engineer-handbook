@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [CLR Fundamentals](README.md) → Boxing и Unboxing
+
 # Boxing и Unboxing
 
 > Скрытая аллокация, которая убивает производительность в горячем пути — важно знать где возникает неявно.
 
+Версионная рамка примеров: C# 12/.NET 8. Более новые возможности отмечены отдельно. Схемы памяти и IL — объясняющие модели, а не переносимый бинарный контракт; независимые фрагменты с опущенными типами не являются одной программой.
+
 ## Содержание
+
 - [Механика](#механика)
 - [Стоимость](#стоимость)
 - [Неявный boxing](#неявный-boxing)
@@ -10,8 +15,6 @@
 - [Как избежать](#как-избежать)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Механика
 
@@ -62,17 +65,11 @@ Console.WriteLine((int)box); // 42 — box не изменился
 
 ## Стоимость
 
-| Операция | Стоимость | Причина |
-|----------|-----------|---------|
-| Boxing | ~20–30 нс | Heap-аллокация + копирование |
-| Unboxing | ~5–10 нс | Проверка типа + копирование |
-| GC pressure | × каждый boxing | Объект на heap → GC должен его собрать |
+Boxing копирует значение в объект и может создавать allocation pressure; unboxing проверяет фактический тип. Стоимость измеряют на выбранных runtime/CPU и коде, а не задают универсальным множителем.
 
-Boxing в горячем пути (цикл 1M итераций) — сотни миллисекунд дополнительно.
 
 ```csharp
-// Benchmark: 1 million boxing operations
-// vs generic — разница ~10–50x по времени и ~0 vs ~40 MB аллокаций
+// Illustrative comparison: measure allocations and time in a separate benchmark.
 
 // МЕДЛЕННО:
 var list = new ArrayList();
@@ -129,7 +126,7 @@ var dict = new Dictionary<int, string>(); // нет boxing
 
 ```csharp
 int count = 42;
-string msg = "Count: " + count;  // count боксируется в object для string.Concat
+string msg = "Count: " + count;  // Modern compilers may avoid boxing; inspect the selected lowering.
 // Fix:
 string msg = $"Count: {count}";  // .NET 6+ оптимизирует через handler, нет boxing
 string msg = "Count: " + count.ToString(); // явный ToString, нет boxing
@@ -157,7 +154,7 @@ Func<int> getCount = () => counter; // counter захватывается в п�
 
 ## Constrained call
 
-JIT генерирует специальную IL инструкцию `constrained.` для вызовов методов на generic параметрах с constraint. Это позволяет **избежать boxing** при вызове виртуального метода через интерфейс.
+Компилятор может сгенерировать IL-префикс `constrained.` для вызовов методов на generic параметрах с constraint. Это позволяет **избежать boxing** при вызове виртуального метода через интерфейс.
 
 ```csharp
 // Без constraint — boxing:
@@ -166,7 +163,7 @@ void Print(object obj) => Console.WriteLine(obj.ToString()); // если obj —
 // С generic constraint — constrained call, нет boxing:
 void Print<T>(T value) => Console.WriteLine(value.ToString());
 // JIT генерирует constrained call instruction
-// Для struct: прямой вызов ToString() без boxing
+// A struct override may be called without boxing; inherited Object/ValueType methods may still box.
 // Для class: обычный virtual dispatch
 
 // IEquatable<T> constraint:
@@ -203,7 +200,7 @@ flowchart TD
 void Store(object value) { _list.Add(value); } // boxing при передаче struct
 
 // ХОРОШО:
-void Store<T>(T value) { _list.Add(value); }   // нет boxing (List<T> generic)
+void Store<T>(List<T> list, T value) { list.Add(value); } // The destination must also preserve T.
 ```
 
 **2. Переопределяй `Equals`, `GetHashCode`, `ToString` в struct:**
@@ -240,10 +237,11 @@ void Sort<T>(T[] arr) where T : IComparable<T>
 // Если Point реализует IEquatable<Point>, Dictionary<Point, V> не боксирует при lookup
 ```
 
-**4. `Span<T>` вместо array boxing:**
+**4. Массив и Span — разные контракты доступа:**
 
 ```csharp
-// Метод принимает IEnumerable<int> — boxing возможен при передаче int[]:
+// int[] is already a reference type: passing it as IEnumerable<int> does not box the array.
+// Enumeration may have its own allocation costs, separately from element boxing.
 void Process(IEnumerable<int> items) { ... }
 
 // Лучше для массивов:
@@ -309,3 +307,7 @@ IEnumerable nonGeneric = numbers; // boxing при итерации через n
 - [02-value-reference-types.md](02-value-reference-types.md) — value vs reference: почему boxing происходит
 - [04-stack-heap.md](04-stack-heap.md) — heap аллокация и GC pressure
 - [05-struct-class-record.md](05-struct-class-record.md) — когда использовать struct
+
+---
+
+← [struct, class, record](05-struct-class-record.md) · [Оглавление раздела](README.md) · [Garbage Collector](07-gc.md) →

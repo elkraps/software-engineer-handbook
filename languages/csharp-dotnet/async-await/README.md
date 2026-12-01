@@ -1,6 +1,6 @@
-# Async/Await в .NET
+[Главная](../../../README.md) → [C# и .NET](../README.md) → Async/Await в .NET
 
-[Главная](../../../README.md) · [Раздел](../README.md)
+# Async/Await в .NET
 
 `async/await` — синтаксический сахар поверх конечного автомата (state machine). Компилятор трансформирует линейный код в struct с методом `MoveNext()`. Рантайм не знает об `async` — он работает с ThreadPool, Task и callback'ами. Этот раздел разбирает всю механику от уровня ОС до антипаттернов.
 

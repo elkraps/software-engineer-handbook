@@ -1,3 +1,5 @@
+[Главная](../../README.md) → [Backend](../README.md) → [Кеширование](README.md) → Основы Redis для кеширования
+
 # Основы Redis для кеширования
 
 > Структуры данных, RDB/AOF, Pub/Sub, Sentinel, Cluster и Lua.
@@ -5,14 +7,16 @@
 ## Содержание
 
 - [Внутреннее устройство](#внутреннее-устройство)
+- [Граница атомарности и наблюдения](#граница-атомарности-и-наблюдения)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
+- [Реализация](#реализация)
 
 ## Внутреннее устройство
 
 ### Single-Threaded Event Loop
 
-Redis (до версии 6) — однопоточный. Все команды выполняются последовательно в одном потоке. Нет race conditions, нет mutex.
+Схема ниже показывает классическую последовательную обработку команд основного движка Redis. Она не означает отсутствие других потоков, фоновых процессов или гонок между несколькими командами приложения.
 
 ```mermaid
 graph LR
@@ -138,8 +142,6 @@ ZRANGEBYSCORE leaderboard 1000 2000   # по диапазону score
 ZCOUNT leaderboard 1000 2000          # количество в диапазоне
 ```
 
-**Применение:** лидерборды, приоритетные очереди, временны́е series (score = timestamp), rate limiting (sliding window).
-
 #### Hash
 
 Словарь строк внутри одного ключа. Эффективен для хранения объектов.
@@ -172,11 +174,7 @@ XREADGROUP GROUP payment-group consumer1 COUNT 10 BLOCK 0 STREAMS orders >
 XACK orders payment-group 1234567890123-0  # подтверждение
 ```
 
-**ID записи:** `timestamp-sequence` (например `1701234567890-0`). Уникален в потоке.
-
 #### HyperLogLog
-
-Probabilistic структура для подсчёта уникальных элементов. Погрешность ~0.81%, памяти — максимум 12KB независимо от числа элементов.
 
 ```bash
 PFADD unique-visitors user1 user2 user3
@@ -239,15 +237,6 @@ graph TD
 
 При падении Master: Sentinel использует quorum для признания primary недоступным; для запуска failover нужна авторизация большинства Sentinel. Выбранная replica становится primary; Sentinel сообщает новое расположение клиентам.
 
-**StackExchange.Redis** автоматически работает с Sentinel:
-```csharp
-var options = new ConfigurationOptions();
-options.EndPoints.Add("sentinel1:26379");
-options.EndPoints.Add("sentinel2:26379");
-options.ServiceName = "mymaster";  // имя master в Sentinel
-using var connection = ConnectionMultiplexer.Connect(options);
-```
-
 ### Redis Cluster
 
 Redis Cluster — горизонтальное масштабирование через шардирование:
@@ -295,27 +284,17 @@ else
 end
 ```
 
-```csharp
-// Вызов Lua через StackExchange.Redis
-var script = @"
-    local current = redis.call('GET', KEYS[1])
-    if current == ARGV[1] then
-        return redis.call('DEL', KEYS[1])
-    else
-        return 0
-    end
-";
-
-var result = await _db.ScriptEvaluateAsync(script,
-    keys: new RedisKey[] { lockKey },
-    values: new RedisValue[] { lockValue });
-```
-
 `EVALSHA` — вычислить SHA1 скрипта один раз через `SCRIPT LOAD`, затем вызывать по хешу (быстрее, нет передачи кода).
 
 Асинхронная репликация допускает потерю подтверждённых записей при failover. Sentinel не заменяет persistence и backups. Для проверки реализации конкретного типа используй `OBJECT ENCODING`; пороги компактного хранения зависят от версии и настроек.
 
 [Redis persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/), [оптимизация памяти Redis](https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/memory-optimization/).
+
+## Граница атомарности и наблюдения
+
+Два клиента могут выполнить GET остатка, оба увидеть единицу и затем независимо записать ноль. Последовательность отдельных команд не является одной атомарной операцией. Для локального check-and-change используют подходящий скрипт или транзакционный протокол; это не распространяет атомарность на SQL и HTTP.
+
+Долгий Lua-скрипт задерживает другие команды; проверяй размер входа и работу на больших структурах. Persistence и replication — отдельные решения: наличие RDB/AOF не означает отсутствия потерь при любом сбое. При выборе режима оцени восстановление, допустимую потерю и проверку резервной копии. [Транзакционные API .NET](../../languages/csharp-dotnet/caching/05-dotnet-cache.md#multiexec--транзакции-redis).
 
 ## Подводные камни
 
@@ -323,6 +302,14 @@ Replication, persistence и backup решают разные задачи. До�
 
 ## См. также
 
-- [Кеширование в .NET](06-dotnet-cache.md)
-- [Практические паттерны Redis](09-practical-patterns.md)
+- [Кеширование в .NET](../../languages/csharp-dotnet/caching/05-dotnet-cache.md)
+- [Практические паттерны Redis](08-practical-patterns.md)
 - [Оглавление раздела](README.md)
+
+## Реализация
+
+[Примеры на C#/.NET](../../languages/csharp-dotnet/caching/04-redis-basics.md).
+
+---
+
+← [Memcached и сравнение с Redis](04-memcached.md) · [Оглавление раздела](README.md) · [Инвалидация и консистентность](06-invalidation-consistency.md) →

@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Kestrel и HTTP-стек
+
 # Kestrel и HTTP-стек
 
 > Kestrel — это движок, который принимает байты из сети и превращает их в `HttpContext`. Всё остальное в ASP.NET Core работает поверх него.
 
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
+
 ## Содержание
+
 - [Что такое Kestrel](#что-такое-kestrel)
 - [Transport Layer: System.IO.Pipelines](#transport-layer-systemiopipelines)
 - [ConnectionContext — абстракция соединения](#connectioncontext--абстракция-соединения)
@@ -13,13 +18,11 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Что такое Kestrel
 
-**Kestrel** — кросс-платформенный встроенный HTTP-сервер ASP.NET Core. Написан поверх `System.Net.Sockets` и `System.IO.Pipelines`, работает на любой ОС.
+**Kestrel** — кросс-платформенный встроенный HTTP-сервер ASP.NET Core. Написан поверх `System.Net.Sockets` и `System.IO.Pipelines`, работает на поддерживаемых .NET платформах.
 
-До .NET 6 его прятали за reverse proxy. С .NET 6 достаточно зрелый для прямого выхода в интернет при правильной конфигурации.
+Kestrel может работать напрямую или за reverse proxy; выбор определяется deployment, TLS, routing и границами доверия, а не универсальной границей версии .NET6.
 
 ---
 
@@ -67,11 +70,11 @@ ConnectionContext
 |--------|-----------|---------------------|----------------------|
 | HTTP/1.1 | TCP | Нет (pipelining редко) | `keep-alive`, chunked transfer |
 | HTTP/2 | TCP + TLS | Да — потоки на одном соединении | HPACK-сжатие заголовков, server push |
-| HTTP/3 | QUIC (UDP) | Да — без head-of-line блокировки | Быстрое переключение сети, 0-RTT |
+| HTTP/3 | QUIC (UDP) | Да — без TCP head-of-line между независимыми QUIC streams | Быстрое переключение сети, 0-RTT |
 
 **HTTP/2** решает head-of-line blocking HTTP/1.1: несколько запросов идут параллельно как независимые **streams** (числовой ID). Потеря пакета в TCP всё ещё блокирует всё соединение.
 
-**HTTP/3 / QUIC** базируется на UDP: потеря пакета блокирует только один поток, остальные продолжают работу.
+**HTTP/3 / QUIC** базируется на UDP: потеря данных одного stream не требует останавливать доставку независимых streams, но congestion control и другие общие ресурсы остаются.
 
 ```mermaid
 graph LR
@@ -211,7 +214,7 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 
 ## Подводные камни
 
-**Не открывать Kestrel напрямую в интернет без настройки лимитов.** По умолчанию нет ограничений на размер тела запроса для `KeepAlive`-соединений и максимальное число одновременных соединений:
+**Не открывать Kestrel напрямую в интернет без настройки лимитов.** Лимиты тела и соединений — разные параметры. У Kestrel есть default MaxRequestBodySize; MaxConcurrentConnections может быть не ограничен. Эффективные ограничения также задаются proxy/hosting и endpoint:
 
 ```csharp
 builder.WebHost.ConfigureKestrel(options =>
@@ -241,3 +244,7 @@ app.UseForwardedHeaders(options);
 
 - [02-request-lifecycle.md](02-request-lifecycle.md) — что происходит после того, как Kestrel создал `HttpContext`
 - [03-middleware.md](03-middleware.md) — как устроен pipeline, в который Kestrel передаёт управление
+
+---
+
+[Оглавление раздела](README.md) · [Жизненный цикл запроса](02-request-lifecycle.md) →

@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [CLR Fundamentals](README.md) → Interfaces
+
 # Interfaces
 
-> Контракт без реализации — основа тестируемости, DI и decoupling в .NET.
+> Контракт возможностей — основа тестируемости, DI и decoupling в .NET.
+
+Версионная рамка примеров: C# 12/.NET 8. Более новые возможности отмечены отдельно. Схемы памяти и IL — объясняющие модели, а не переносимый бинарный контракт; независимые фрагменты с опущенными типами не являются одной программой.
 
 ## Содержание
+
 - [Контракт и dispatch](#контракт-и-dispatch)
 - [Interface vs Abstract Class](#interface-vs-abstract-class)
 - [Default Interface Methods](#default-interface-methods)
@@ -12,11 +17,9 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Контракт и dispatch
 
-**Интерфейс** — контракт: определяет что объект умеет делать, без указания как. Все члены по умолчанию публичные и абстрактные.
+**Интерфейс** — контракт: определяет что объект умеет делать, без указания как. Обычные члены без тела задают публичный абстрактный контракт; современные интерфейсы также допускают реализации, разные модификаторы и static members. Собственного instance state у интерфейса нет.
 
 ```csharp
 /// <summary>
@@ -58,7 +61,7 @@ public class EfRepository<T> : IRepository<T> where T : class
 public class InMemoryRepository<T> : IRepository<T> where T : class
 {
     private readonly List<T> _store = new();
-    // ...
+    // Remaining interface members are omitted from this illustrative fragment.
 }
 ```
 
@@ -73,7 +76,7 @@ flowchart LR
     CODE --> IFACE --> IMPL
 ```
 
-Вызов через интерфейс — indirect call через IMT (Interface Method Table). Это чуть медленнее прямого вызова, но JIT с PGO может devirtualize если видит конкретный тип.
+Схема dispatch концептуальная: конкретный механизм runtime не является контрактом C#. Вызов может быть косвенным либо девиртуализованным. Это чуть медленнее прямого вызова, но JIT с PGO может devirtualize если видит конкретный тип.
 
 **Зачем интерфейсы:**
 - **Абстракция** — код зависит от контракта, не от реализации
@@ -418,3 +421,7 @@ public class MyList : IList<int>
 - [02-value-reference-types.md](02-value-reference-types.md) — интерфейс — reference type
 - [06-boxing.md](06-boxing.md) — struct через интерфейс → boxing (без constrained call)
 - [05-struct-class-record.md](05-struct-class-record.md) — struct реализует интерфейсы
+
+---
+
+← [Finalization и IDisposable](08-finalization-dispose.md) · [Оглавление раздела](README.md)

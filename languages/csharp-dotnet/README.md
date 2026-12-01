@@ -1,6 +1,6 @@
-# C# и .NET
+[Главная](../../README.md) → C# и .NET
 
-[Главная](../../README.md)
+# C# и .NET
 
 Конспекты по платформе и backend-разработке. [Последовательный маршрут](../../learning-paths/dotnet-backend.md).
 
@@ -10,3 +10,11 @@
 - [Параллелизм](parallelism/README.md) — TPL, PLINQ и Dataflow.
 - [ASP.NET Core](aspnet-core/README.md) — pipeline, DI, конфигурация и фоновые сервисы.
 - [Доступ к данным](data-access/README.md) — LINQ, EF Core и Dapper.
+
+## Практика и библиотеки
+
+- [Тестирование](testing/README.md)
+- [Микросервисы](microservices/README.md)
+- [Принципы программирования и паттерны](design/README.md)
+- [Кеширование](caching/README.md)
+- [API и протоколы](api/README.md)

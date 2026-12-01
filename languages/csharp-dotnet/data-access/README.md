@@ -1,6 +1,6 @@
-# EF Core + LINQ: доступ к данным в .NET
+[Главная](../../../README.md) → [C# и .NET](../README.md) → EF Core + LINQ: доступ к данным в .NET
 
-[Главная](../../../README.md) · [Раздел](../README.md)
+# EF Core + LINQ: доступ к данным в .NET
 
 EF Core — основной ORM в экосистеме .NET. LINQ — язык запросов, который EF транслирует в SQL. Здесь — внутреннее устройство Change Tracker, правила трансляции LINQ→SQL, N+1, связи, конфигурация и Dapper.
 
@@ -14,6 +14,10 @@ EF Core — основной ORM в экосистеме .NET. LINQ — язык
 6. [06-relationships.md](06-relationships.md) — One-to-One/Many/Many-to-Many, типы коллекций, backing fields, cascade delete
 7. [07-configuration.md](07-configuration.md) — Fluent API vs Annotations, IEntityTypeConfiguration, индексы, value conversion, global query filter, owned types
 8. [08-dapper.md](08-dapper.md) — micro-ORM, Query/Execute/QueryMultiple/multi-mapping, когда Dapper vs EF Core, паттерн комбинирования
+
+9. [09-transaction-isolation.md](09-transaction-isolation.md) — границы транзакции и повторы
+10. [10-locking.md](10-locking.md) — rowversion и xmin
+11. [11-join-algorithms.md](11-join-algorithms.md) — форма запросов и N+1
 
 ## Быстрая навигация
 
@@ -65,3 +69,8 @@ EF Core — основной ORM в экосистеме .NET. LINQ — язык
 | Multi-mapping (JOIN → несколько объектов) | [08-dapper.md](08-dapper.md) |
 | EF Core vs Dapper сравнение | [08-dapper.md](08-dapper.md) |
 | Паттерн EF Core + Dapper | [08-dapper.md](08-dapper.md) |
+## Примеры по устройству БД
+
+- [Уровни изоляции транзакций: примеры на .NET](09-transaction-isolation.md)
+- [Pessimistic и Optimistic Locking: примеры на .NET](10-locking.md)
+- [JOIN: типы и алгоритмы PostgreSQL: примеры на .NET](11-join-algorithms.md)

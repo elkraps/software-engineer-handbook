@@ -1,6 +1,6 @@
-# .NET Backend Interview Checklist
+[Главная](../../README.md) → [Карьера](../README.md) → [Подготовка к собеседованиям](README.md) → .NET Backend Interview Checklist
 
-[Главная](../../README.md) · [Подготовка к собеседованиям](README.md)
+# .NET Backend Interview Checklist
 
 Чеклист вопросов для собеседований на позицию .NET Backend Developer (middle/senior).
 
@@ -15,7 +15,7 @@
 - [ ] Что такое ковариантность и контравариантность в generic-типах и делегатах?
 - [ ] Чем `sealed` класс отличается от обычного? Когда это важно для производительности? — [fundamentals/programming-principles/01-oop-principles.md](../../fundamentals/programming-principles/01-oop-principles.md)
 - [ ] Что такое Fragile Base Class Problem? Почему `override` и `new` — не одно и то же? — [fundamentals/programming-principles/01-oop-principles.md](../../fundamentals/programming-principles/01-oop-principles.md)
-- [ ] Иерархия интерфейсов коллекций (`IEnumerable`/`ICollection`/`IList`), concurrent-коллекции — [fundamentals/programming-principles/07-collections.md](../../fundamentals/programming-principles/07-collections.md)
+- [ ] Иерархия интерфейсов коллекций (`IEnumerable`/`ICollection`/`IList`), concurrent-коллекции — [fundamentals/programming-principles/07-collections.md](../../languages/csharp-dotnet/design/07-collections.md)
 
 ### Типы данных C#
 - [ ] Чем value type отличается от reference type? Где хранится каждый? — [languages/csharp-dotnet/clr/02-value-reference-types.md](../../languages/csharp-dotnet/clr/02-value-reference-types.md)
@@ -162,9 +162,9 @@
 - [ ] Что такое REST? Принципы (stateless, uniform interface, HATEOAS). REST vs HTTP API — [backend/api-design/01-rest-design.md](../../backend/api-design/01-rest-design.md)
 - [ ] REST паттерны: versioning, pagination (offset vs cursor), partial updates (PATCH vs PUT) — [backend/api-design/02-rest-patterns.md](../../backend/api-design/02-rest-patterns.md)
 - [ ] Что такое gRPC? Protobuf vs JSON. Когда выбрать gRPC вместо REST? — [backend/api-design/03-grpc-protobuf.md](../../backend/api-design/03-grpc-protobuf.md)
-- [ ] Виды gRPC streaming: unary, server streaming, client streaming, bidirectional — [backend/api-design/04-grpc-dotnet.md](../../backend/api-design/04-grpc-dotnet.md)
-- [ ] Что такое GraphQL? Resolver, N+1 в GraphQL, DataLoader — [backend/api-design/05-graphql-schema.md](../../backend/api-design/05-graphql-schema.md)
-- [ ] Сравнение REST / gRPC / GraphQL — когда что выбирать? — [backend/api-design/08-comparison.md](../../backend/api-design/08-comparison.md)
+- [ ] Виды gRPC streaming: unary, server streaming, client streaming, bidirectional — [backend/api-design/04-grpc-dotnet.md](../../languages/csharp-dotnet/api/03-grpc-dotnet.md)
+- [ ] Что такое GraphQL? Resolver, N+1 в GraphQL, DataLoader — [backend/api-design/05-graphql-schema.md](../../backend/api-design/04-graphql-schema.md)
+- [ ] Сравнение REST / gRPC / GraphQL — когда что выбирать? — [backend/api-design/08-comparison.md](../../backend/api-design/06-comparison.md)
 
 ---
 
@@ -178,7 +178,7 @@
 - [ ] DRY, YAGNI, KISS — когда DRY вреден? Что такое wrong abstraction?
 - [ ] Composition over inheritance — почему предпочтительнее? Примеры — [fundamentals/programming-principles/01-oop-principles.md](../../fundamentals/programming-principles/01-oop-principles.md)
 - [ ] GRASP: Information Expert, Creator, Controller, Low/High Cohesion, Pure Fabrication, Indirection, Protected Variations — [fundamentals/programming-principles/03-grasp.md](../../fundamentals/programming-principles/03-grasp.md)
-- [ ] God Object, Anemic Domain Model, Service Locator — почему это антипаттерны? — [fundamentals/programming-principles/08-antipatterns.md](../../fundamentals/programming-principles/08-antipatterns.md)
+- [ ] God Object, Anemic Domain Model, Service Locator — почему это антипаттерны? — [fundamentals/programming-principles/08-antipatterns.md](../../fundamentals/programming-principles/07-antipatterns.md)
 
 ---
 
@@ -247,15 +247,15 @@
 ## 12. Кэширование
 
 - [ ] Виды кэширования: In-Memory, Distributed (Redis), Response Cache, Output Cache — [backend/caching/01-cache-levels.md](../../backend/caching/01-cache-levels.md)
-- [ ] Что такое `IMemoryCache` vs `IDistributedCache`? Когда использовать каждый? — [backend/caching/06-dotnet-cache.md](../../backend/caching/06-dotnet-cache.md)
+- [ ] Что такое `IMemoryCache` vs `IDistributedCache`? Когда использовать каждый? — [backend/caching/06-dotnet-cache.md](../../languages/csharp-dotnet/caching/05-dotnet-cache.md)
 - [ ] Как работает Redis? Структуры данных (String, Hash, List, Set, Sorted Set) — [backend/caching/05-redis-basics.md](../../backend/caching/05-redis-basics.md)
 - [ ] Cache-aside vs Write-through vs Write-behind — паттерны инвалидации — [backend/caching/02-cache-strategies.md](../../backend/caching/02-cache-strategies.md)
-- [ ] Что такое cache stampede? Как защититься? (mutex lock, probabilistic early expiry) — [backend/caching/08-cache-problems.md](../../backend/caching/08-cache-problems.md)
+- [ ] Что такое cache stampede? Как защититься? (mutex lock, probabilistic early expiry) — [backend/caching/08-cache-problems.md](../../backend/caching/07-cache-problems.md)
 - [ ] `HybridCache` (.NET 9) — что это и как работает?
 - [ ] HTTP кэширование: Cache-Control, ETag, Last-Modified, conditional requests
 
-- [ ] Как возникает гонка заполнения кеша после инвалидации? Как помогают TTL, версии и Outbox? — [backend/caching/07-invalidation-consistency.md](../../backend/caching/07-invalidation-consistency.md)
-- [ ] Чем lease на Redis отличается от строгой блокировки? Как сделать атомарный rate limiter? — [backend/caching/09-practical-patterns.md](../../backend/caching/09-practical-patterns.md)
+- [ ] Как возникает гонка заполнения кеша после инвалидации? Как помогают TTL, версии и Outbox? — [backend/caching/07-invalidation-consistency.md](../../backend/caching/06-invalidation-consistency.md)
+- [ ] Чем lease на Redis отличается от строгой блокировки? Как сделать атомарный rate limiter? — [backend/caching/09-practical-patterns.md](../../backend/caching/08-practical-patterns.md)
 
 ---
 
@@ -263,15 +263,15 @@
 
 - [ ] Unit vs Integration vs E2E тесты — пирамида тестирования. Где баланс? — [engineering/testing/01-test-pyramid-and-types.md](../../engineering/testing/01-test-pyramid-and-types.md)
 - [ ] Что такое mocking? `Mock<T>` в Moq — как настроить `Setup`, `Verify`? — [engineering/testing/03-test-doubles.md](../../engineering/testing/03-test-doubles.md)
-- [ ] Зачем использовать `Testcontainers`? Как написать интеграционный тест с реальной БД? — [engineering/testing/06-integration-tests.md](../../engineering/testing/06-integration-tests.md)
-- [ ] Как тестировать ASP.NET Core контроллеры? `WebApplicationFactory<T>`, `HttpClient` — [engineering/testing/06-integration-tests.md](../../engineering/testing/06-integration-tests.md)
+- [ ] Зачем использовать `Testcontainers`? Как написать интеграционный тест с реальной БД? — [engineering/testing/06-integration-tests.md](../../languages/csharp-dotnet/testing/06-integration-tests.md)
+- [ ] Как тестировать ASP.NET Core контроллеры? `WebApplicationFactory<T>`, `HttpClient` — [engineering/testing/06-integration-tests.md](../../languages/csharp-dotnet/testing/06-integration-tests.md)
 - [ ] Что такое Test Doubles: mock, stub, fake, spy, dummy — разница? — [engineering/testing/03-test-doubles.md](../../engineering/testing/03-test-doubles.md)
 - [ ] Как тестировать async-код? `async Task` тесты, `await Assert.ThrowsAsync` — [engineering/testing/02-aaa-first.md](../../engineering/testing/02-aaa-first.md)
 - [ ] Что такое Arrange-Act-Assert (AAA) паттерн? — [engineering/testing/02-aaa-first.md](../../engineering/testing/02-aaa-first.md)
-- [ ] Как тестировать EF Core? `InMemory` provider vs Testcontainers — почему второй лучше? — [engineering/testing/06-integration-tests.md](../../engineering/testing/06-integration-tests.md)
+- [ ] Как тестировать EF Core? `InMemory` provider vs Testcontainers — почему второй лучше? — [engineering/testing/06-integration-tests.md](../../languages/csharp-dotnet/testing/06-integration-tests.md)
 
 - [ ] Почему 100% coverage не гарантирует качество? Что показывает mutation testing? — [engineering/testing/07-coverage-and-mutation.md](../../engineering/testing/07-coverage-and-mutation.md)
-- [ ] Как xUnit создаёт экземпляры классов и разделяет fixtures? Как избежать конфликтов при параллельном запуске? — [engineering/testing/08-xunit-internals.md](../../engineering/testing/08-xunit-internals.md)
+- [ ] Как xUnit создаёт экземпляры классов и разделяет fixtures? Как избежать конфликтов при параллельном запуске? — [engineering/testing/08-xunit-internals.md](../../languages/csharp-dotnet/testing/08-xunit-internals.md)
 - [ ] Когда выбрать Test Data Builder, а когда Object Mother? — [engineering/testing/05-test-data.md](../../engineering/testing/05-test-data.md)
 
 ---
@@ -297,7 +297,7 @@
 - [ ] Что такое RabbitMQ? Exchange types (direct, fanout, topic, headers). Exactly-once delivery?
 - [ ] Что такое Kafka? Topic, Partition, Consumer Group. Чем отличается от RabbitMQ?
 - [ ] Что такое Saga Pattern? Choreography vs Orchestration — [architecture/microservices/05-saga-outbox.md](../../architecture/microservices/05-saga-outbox.md)
-- [ ] Что такое Circuit Breaker? Паттерн Bulkhead. Polly в .NET — [architecture/microservices/04-reliability-polly.md](../../architecture/microservices/04-reliability-polly.md)
+- [ ] Что такое Circuit Breaker? Паттерн Bulkhead. Polly в .NET — [architecture/microservices/04-reliability.md](../../architecture/microservices/04-reliability.md)
 - [ ] Что такое Outbox Pattern? Как гарантировать доставку сообщений? — [architecture/microservices/05-saga-outbox.md](../../architecture/microservices/05-saga-outbox.md)
 - [ ] BFF, Service Mesh (Istio) — когда нужны? — [architecture/microservices/06-gateway-discovery.md](../../architecture/microservices/06-gateway-discovery.md)
 - [ ] Distributed Monolith, Chatty Services, Big Bang Rewrite — почему это антипаттерны? — [architecture/microservices/09-antipatterns.md](../../architecture/microservices/09-antipatterns.md)

@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Routing
+
 # Routing
 
 > Endpoint Routing разделяет матчинг маршрута и его выполнение — авторизация и CORS могут знать, какой endpoint будет вызван, до его вызова.
 
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
+
 ## Содержание
+
 - [Endpoint Routing — как устроено](#endpoint-routing--как-устроено)
 - [Route Templates и Constraints](#route-templates-и-constraints)
 - [Атрибутный Routing для контроллеров](#атрибутный-routing-для-контроллеров)
@@ -11,8 +16,6 @@
 - [Link Generation](#link-generation)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Endpoint Routing — как устроено
 
@@ -112,8 +115,8 @@ public class ProductsController : ControllerBase
 ```
 
 Токены в `[Route]`:
-- `[controller]` — имя класса без суффикса `Controller`, lowercase.
-- `[action]` — имя метода, lowercase. Используется редко в REST API.
+- `[controller]` — имя класса без суффикса Controller; lower-case не является автоматическим правилом.
+- `[action]` — имя action; преобразование регистра настраивается отдельно. Используется редко в REST API.
 - `[area]` — имя Area для MVC.
 
 **`[ApiController]`** активирует несколько поведений:
@@ -294,3 +297,7 @@ public class ProductsController : ControllerBase
 - [03-middleware.md](03-middleware.md) — как `UseRouting` вписывается в pipeline
 - [05-model-binding.md](05-model-binding.md) — как параметры маршрута привязываются к параметрам метода
 - [10-filters.md](10-filters.md) — фильтры выполняются уже после routing
+
+---
+
+← [Middleware Pipeline](03-middleware.md) · [Оглавление раздела](README.md) · [Model Binding и Validation](05-model-binding.md) →

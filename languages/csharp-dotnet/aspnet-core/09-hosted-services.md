@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Hosted Services
+
 # Hosted Services
 
 > Hosted Services — фоновая работа, привязанная к жизненному циклу хоста. Стартуют вместе с приложением, останавливаются при graceful shutdown.
 
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
+
 ## Содержание
+
 - [IHostedService — базовый интерфейс](#ihostedservice--базовый-интерфейс)
 - [BackgroundService — абстрактный базовый класс](#backgroundservice--абстрактный-базовый-класс)
 - [Жизненный цикл хоста и Graceful Shutdown](#жизненный-цикл-хоста-и-graceful-shutdown)
@@ -10,8 +15,6 @@
 - [Периодические задачи](#периодические-задачи)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## IHostedService — базовый интерфейс
 
@@ -176,7 +179,7 @@ sequenceDiagram
     H->>P: Process exits
 ```
 
-`StopAsync` вызывается с `CancellationToken`, который отменяется по истечении `ShutdownTimeout`. По умолчанию — 30 секунд. После отмены токена процесс завершается принудительно.
+`StopAsync` вызывается с `CancellationToken`, который отменяется по истечении `ShutdownTimeout`. По умолчанию — 30 секунд. Отмена сигнализирует об исчерпании времени graceful shutdown; этот токен сам не является принудительным kill процесса.
 
 ```csharp
 // Увеличить таймаут для долгих задач (например, дообработка очереди)
@@ -274,7 +277,7 @@ protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 
 Интервал отсчитывается от конца предыдущего выполнения — дрейф накапливается.
 
-**Вариант 2 — `PeriodicTimer` (.NET 6+)** (точный интервал, не дрейфует):
+**Вариант 2 — PeriodicTimer (.NET6+)**: периодические сигналы; пропущенные тики могут объединяться, точное расписание не гарантируется:
 
 ```csharp
 protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -301,15 +304,14 @@ protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 
 ## Подводные камни
 
-**Необработанное исключение из `ExecuteAsync` роняет BackgroundService.** Хост **не** перезапускает упавший сервис автоматически. Необработанное исключение из `ExecuteAsync` завершит Task, и сервис молча прекратит работу. Всегда оборачивай тело цикла в `try/catch`.
+**Необработанное исключение из `ExecuteAsync` роняет BackgroundService.** Хост **не** перезапускает упавший сервис автоматически. Необработанное исключение из `ExecuteAsync` завершит Task, ; в .NET6+ default HostOptions.BackgroundServiceExceptionBehavior — StopHost. Ignore меняет это, но автоматического restart всё равно нет. Не скрывай неожиданные ошибки бесконечным catch/retry.
 
-**`StartAsync` блокирует запуск Kestrel.** Если `StartAsync` висит (например, ждёт подключения к базе), Kestrel не начнёт принимать запросы. Для долгих инициализаций запускай фоновую задачу изнутри `StartAsync` и не жди её:
+**`StartAsync` блокирует запуск Kestrel.** Если `StartAsync` висит (например, ждёт подключения к базе), Kestrel не начнёт принимать запросы. Обязательную инициализацию ожидают до готовности. Для работы после старта используют управляемый BackgroundService и readiness; непроверяемый fire-and-forget не подходит. Пример ожидаемой инициализации:
 
 ```csharp
 public Task StartAsync(CancellationToken cancellationToken)
 {
-    _ = Task.Run(() => LongInitializationAsync(), cancellationToken);
-    return Task.CompletedTask;
+    return LongInitializationAsync(cancellationToken);
 }
 ```
 
@@ -324,3 +326,7 @@ public Task StartAsync(CancellationToken cancellationToken)
 - [07-dependency-injection.md](07-dependency-injection.md) — Captive Dependency и `IServiceScopeFactory`
 - [08-configuration.md](08-configuration.md) — `IOptionsMonitor` для динамической конфигурации
 - [02-request-lifecycle.md](02-request-lifecycle.md) — жизненный цикл DI Scope (контраст с Singleton BackgroundService)
+
+---
+
+← [Configuration](08-configuration.md) · [Оглавление раздела](README.md) · [Фильтры ASP.NET Core](10-filters.md) →

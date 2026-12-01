@@ -1,76 +1,43 @@
+[Главная](../../README.md) → [Инженерные практики](../README.md) → [Тестирование](README.md) → Coverage и mutation testing
+
 # Coverage и mutation testing
 
 > Как найти пропуски в проверках и оценить качество assertions.
 
 ## Содержание
 
+- [Что измеряют проверки](#что-измеряют-проверки)
 - [Test Coverage](#test-coverage)
 - [Mutation testing](#mutation-testing)
-- [Инструменты](#инструменты)
+- [Что пропускает покрытие строк](#что-пропускает-покрытие-строк)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
+- [Реализация](#реализация)
+
+## Что измеряют проверки
+
+Покрытие строк и ветвей показывает выполненный код, но не правильность результата. Mutation testing изменяет операции и условия: если тесты остаются зелёными, проверь assertions и границы. Эквивалентная мутация может не менять поведение. Используй метрики для поиска пробелов, а не как замену анализу риска.
 
 ## Test Coverage
 
 Coverage — процент строк / ветвей кода, которые выполнились хотя бы в одном тесте.
 
-```mermaid
-pie title Coverage — что измеряет
-    "Line Coverage" : 40
-    "Branch Coverage" : 35
-    "Method Coverage" : 15
-    "Condition Coverage" : 10
-```
 
-**Проблема с coverage как метрикой:**
+**Ограничение метрики:**
 
-```csharp
-// Coverage 100% — тест бесполезен
-[Fact]
-public void Calculate_RunsWithoutException()
-{
-    var service = new PricingService();
-    service.Calculate(new Order()); // выполнили код — покрытие есть
-    Assert.True(true, "...");       // не проверяем результат
-}
-```
-
-Coverage показывает что код выполнился, но не что он работает правильно. 100% coverage с плохими тестами хуже 70% с хорошими: создаёт ложное ощущение безопасности.
+Coverage показывает что код выполнился, но не что он работает правильно. Высокое покрытие без значимых assertions может создавать ложное ощущение безопасности.
 
 **Практическая цель**: покрывать риски и граничные условия бизнес-логики; порог покрытия выбирается для проекта.
 
-```bash
-# Подключение coverlet
-dotnet add package coverlet.collector
-
-# Запуск с покрытием
-dotnet test --collect:"XPlat Code Coverage"
-
-# Генерация отчёта
-dotnet tool install -g dotnet-reportgenerator-globaltool
-reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coverage-report" -reporttypes:Html
-```
-
 ## Mutation testing
 
-Stryker вносит небольшие «мутации» в код (заменяет `>` на `>=`, `+` на `-`) и проверяет, что тесты это обнаруживают. Выжившая мутация может означать пробел в проверках; эквивалентные мутации не меняют наблюдаемое поведение и требуют отдельного анализа.
+Метрика зависит от правил инструмента. Например, Stryker считает detected = killed + timeout, valid = detected + survived + no coverage, score = detected / valid × 100%; compile/runtime errors и исключённые мутации учитываются иначе. Сравнивать числа нужно с одинаковой областью и настройками.
 
-```bash
-dotnet tool install -g dotnet-stryker
-dotnet stryker
-```
+## Что пропускает покрытие строк
 
-Метрика: **Mutation Score** — процент убитых мутантов. Порог выбирает команда; число само по себе не доказывает качество тестов.
+Пусть доставка бесплатна при сумме не меньше 5000. Единственный тест на 6000 выполняет ветку успеха, но не отличает условие «≥ 5000» от «> 5000». Добавление 5000 проверяет границу; 4999 — противоположную ветку. Даже полное покрытие ветвей не перебирает все комбинации и не доказывает корректность ожидаемых значений.
 
-## Инструменты
-
-```bash
-dotnet add package coverlet.collector          # coverage в тестах
-dotnet tool install -g dotnet-reportgenerator-globaltool  # HTML-отчёт
-dotnet tool install -g dotnet-stryker          # mutation testing
-dotnet add package BenchmarkDotNet            # микробенчмарки
-dotnet add package NBomber                    # нагрузочные тесты
-```
+При mutation testing замена «≥» на «>» должна быть замечена тестом на точной границе. Если мутант выжил, сначала выясни причину: нет выполнения, слабое ожидание или эквивалентное изменение? Не добавляй assertion ради балла, если наблюдаемое поведение не меняется. [Инструменты .NET](../../languages/csharp-dotnet/testing/07-coverage-and-mutation.md#mutation-testing).
 
 ## Подводные камни
 
@@ -78,6 +45,14 @@ dotnet add package NBomber                    # нагрузочные тест�
 
 ## См. также
 
-- [Unit-тесты в .NET](04-unit-tests.md)
-- [Антипаттерны тестирования](09-antipatterns.md)
+- [Unit-тесты](04-unit-tests.md)
+- [Антипаттерны тестирования](08-antipatterns.md)
 - [Оглавление раздела](README.md)
+
+## Реализация
+
+[Примеры на C#/.NET](../../languages/csharp-dotnet/testing/07-coverage-and-mutation.md).
+
+---
+
+← [Интеграционные тесты](06-integration-tests.md) · [Оглавление раздела](README.md) · [Антипаттерны тестирования](08-antipatterns.md) →

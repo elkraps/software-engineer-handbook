@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [EF Core + LINQ: доступ к данным в .NET](README.md) → EF Core: связи, навигационные свойства, cascade delete
+
 # EF Core: связи, навигационные свойства, cascade delete
 
 > Связи в EF Core — это не просто поля с FK. Выбор типа навигационного свойства влияет на инкапсуляцию доменной модели. Cascade Delete по умолчанию — это потенциальный риск потери данных.
 
+Рамка примеров: EF Core8/.NET8; Npgsql8 и PostgreSQL16 там, где используется UseNpgsql. SQL и планы зависят от provider. Блоки с опущенной моделью/регистрациями самостоятельным приложением не являются.
+
 ## Содержание
+
 - [One-to-One](#one-to-one)
 - [One-to-Many](#one-to-many)
 - [Many-to-Many](#many-to-many)
@@ -12,8 +17,6 @@
 - [Cascade Delete](#cascade-delete)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## One-to-One
 
@@ -307,7 +310,7 @@ public class Order
 
 ## Что EF Core инжектирует в коллекции
 
-EF Core создаёт конкретный тип коллекции при материализации — иногда неожиданный:
+Если коллекция уже инициализирована, EF использует её. Следующая таблица относится к отсутствующей коллекции, которую EF должен создать; конкретное поведение зависит от типа и proxies:
 
 | Объявление свойства | Что EF Core создаёт при загрузке |
 |---------------------|----------------------------------|
@@ -319,11 +322,11 @@ EF Core создаёт конкретный тип коллекции при м�
 | `IReadOnlyCollection<T>` (с backing field `List<T>`) | Заполняет backing field |
 
 ```csharp
-// Объявляешь ICollection<T>, EF заменяет на HashSet<T>!
+// Existing initialized List is retained, not replaced by HashSet.
 public ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
 
 var order = await dbContext.Orders.Include(o => o.Items).FirstAsync();
-Console.WriteLine(order.Items.GetType().Name);  // "HashSet`1" — не List!
+Console.WriteLine(order.Items.GetType().Name);  // "List`1" for this initialized property.
 // Порядок элементов не гарантирован без ORDER BY
 
 // Если нужен List<T> — объявляй явно
@@ -331,7 +334,7 @@ public List<OrderItem> Items { get; set; } = new();
 // После загрузки: order.Items.GetType() == typeof(List<OrderItem>)
 ```
 
-`HashSet<T>` обеспечивает корректный identity resolution (нет дублей по `Equals`), поэтому EF Core предпочитает его для `ICollection<T>`.
+Navigation HashSet должен использовать ReferenceEqualityComparer.Instance: equality сущностей не заменяет identity map tracker. Инициализированный List сохраняется; его порядок в памяти сам по себе не задаёт SQL ORDER BY.
 
 ---
 
@@ -437,7 +440,7 @@ graph TD
 
 **Many-to-Many implicit и дополнительные поля.** Если потом понадобится добавить поле в join-таблицу (дату, флаг) — придётся переходить на explicit join entity. Лучше сразу использовать explicit если связь может обогащаться.
 
-**`ICollection<T>` и порядок.** EF создаёт `HashSet<T>` — порядок не гарантирован. Если важен порядок при Include — добавляй `OrderBy` явно:
+**`ICollection<T>` и порядок.** Если коллекция не инициализирована, EF может создать HashSet; порядок загрузки задают явно. Если важен порядок при Include — добавляй `OrderBy` явно:
 
 ```csharp
 var order = await dbContext.Orders
@@ -454,3 +457,7 @@ var order = await dbContext.Orders
 - [07-configuration.md](07-configuration.md) — Fluent API: конфигурация индексов, owned types, global query filters
 - [05-n-plus-one.md](05-n-plus-one.md) — N+1 через навигационные свойства
 - [04-projection-notracking.md](04-projection-notracking.md) — tracking и коллекции
+
+---
+
+← [N+1 проблема: обнаружение и исправление](05-n-plus-one.md) · [Оглавление раздела](README.md) · [Fluent API vs Data Annotations: конфигурация EF Core](07-configuration.md) →

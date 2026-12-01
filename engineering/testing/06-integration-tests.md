@@ -1,279 +1,54 @@
+[Главная](../../README.md) → [Инженерные практики](../README.md) → [Тестирование](README.md) → Интеграционные тесты
+
 # Интеграционные тесты
 
-> Реальные БД и Redis, ASP.NET Core pipeline и HTTP-зависимости.
+> Проверяй поведение на реальных границах между компонентами.
 
 ## Содержание
 
-- [Инструменты](#инструменты)
-- [Интеграционные тесты](#интеграционные-тесты)
-- [Подводные камни](#подводные-камни)
+- [Что проверять](#что-проверять)
+- [Окружение и изоляция](#окружение-и-изоляция)
+- [Разобранный сценарий: уникальный ключ заказа](#разобранный-сценарий-уникальный-ключ-заказа)
+- [Внешние системы](#внешние-системы)
+- [HTTP и сообщения: отказ после эффекта](#http-и-сообщения-отказ-после-эффекта)
+- [Границы проверки](#границы-проверки)
 - [См. также](#см-также)
 
-## Инструменты
+## Что проверять
 
-**Testcontainers** — реальные зависимости в Docker без ручной настройки:
+Используй реальную БД для SQL, транзакций, ограничений и маппинга. Для HTTP проверь сериализацию, заголовки, статусы и обработку отказов. Для очередей — подтверждение, повторную доставку и идемпотентность потребителя.
 
-```bash
-dotnet add package Testcontainers.PostgreSql
-dotnet add package Testcontainers.Redis
-dotnet add package Testcontainers.Kafka
-```
+## Окружение и изоляция
 
-**Respawn** — сброс БД до чистого состояния между тестами (быстрее truncate):
+Подними зависимости до запуска приложения, дождись их готовности и примени схему. Каждый параллельный владелец должен иметь изолированные данные: отдельную БД, схему или другой согласованный способ разделения. Очистка общей БД может сломать соседний тест.
 
-```bash
-dotnet add package Respawn
-```
+## Разобранный сценарий: уникальный ключ заказа
 
-**WireMock.Net** — мок HTTP-сервера:
+Контракт: повтор создания с тем же ключом операции не создаёт второй заказ. Тест поднимает выбранную СУБД с реальной схемой, создаёт первый заказ, повторяет операцию и проверяет согласованный ответ и единственную запись. Если ограничение уникальности отсутствует в миграции, fake-репозиторий мог это скрыть, а этот тест должен обнаружить проблему.
 
-```bash
-dotnet add package WireMock.Net
-```
+Проверку конкурирующих запросов выделяем отдельно: используем независимые соединения и управляем точкой старта, затем проверяем бизнес-инвариант и допустимые результаты участников. Сам факт запуска двух задач не гарантирует нужного переплетения транзакций.
 
-## Интеграционные тесты
+Окружение проходит стадии «создано → зависимость готова → схема применена → приложение запущено → сценарий → очистка». Ошибка на стадии подготовки не должна выглядеть как ожидаемый отказ бизнес-операции. При частичной инициализации освобождаются уже созданные ресурсы. [Пример инфраструктуры .NET](../../languages/csharp-dotnet/testing/06-integration-tests.md#интеграционные-тесты).
 
-### WebApplicationFactory
+## Внешние системы
 
-`WebApplicationFactory<TProgram>` поднимает in-process ASP.NET Core приложение. Полный pipeline работает, но без реального сетевого стека.
+Управляемый HTTP-сервер позволяет воспроизводить задержки, ошибки и некорректные ответы. Он проверяет работу клиента с заданным протоколом; совместимость с настоящим поставщиком требует отдельной контрактной или интеграционной проверки.
 
-```csharp
-public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
-{
-    public PostgreSqlContainer Postgres { get; } = new PostgreSqlBuilder()
-        .WithImage("postgres:16-alpine")
-        .Build();
+## HTTP и сообщения: отказ после эффекта
 
-    public async Task InitializeAsync()
-    {
-        await Postgres.StartAsync();
-        using var scope = Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await context.Database.MigrateAsync();
-    }
+Для клиента воспроизведи успешный ответ, ошибочный статус, некорректный JSON и задержку дольше deadline. Управляемый сервер подтверждает обработку этих ответов; контрактная проверка отвечает на другой вопрос — совместим ли реальный provider с ожиданием.
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        builder.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<DbContextOptions<AppDbContext>>();
-            services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
-            services.RemoveAll<AppDbContext>();
-            services.AddDbContext<AppDbContext>(options =>
-                options.UseNpgsql(Postgres.GetConnectionString()));
-        });
-    }
+Для consumer сообщения зафиксируй эффект, имитируй потерю подтверждения и повторно доставь тот же ID. Проверяется отсутствие повторного бизнес-эффекта, а не только число вызовов обработчика. Нужны реальное хранилище дедупликации и выбранная граница фиксации. [Почему это важно для Inbox](../../architecture/microservices/05-saga-outbox.md#inbox-pattern-idempotent-consumer).
 
-    async Task IAsyncLifetime.DisposeAsync()
-    {
-        await base.DisposeAsync();
-        await Postgres.DisposeAsync();
-    }
-}
+## Границы проверки
 
-public class OrdersApiTests : IClassFixture<ApiFactory>
-{
-    private readonly ApiFactory _factory;
-    public OrdersApiTests(ApiFactory factory) => _factory = factory;
-
-    [Fact]
-    public async Task CreateOrder_ValidPayload_ReturnsCreated()
-    {
-        using var client = _factory.CreateClient();
-        var payload = new { CustomerId = Guid.NewGuid(), Total = 157.43m, Currency = "RUB" };
-
-        using var response = await client.PostAsJsonAsync("/api/orders", payload);
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task CreateOrder_ValidPayload_ReturnsGeneratedId()
-    {
-        using var client = _factory.CreateClient();
-        var payload = new { CustomerId = Guid.NewGuid(), Total = 283.71m, Currency = "RUB" };
-
-        using var response = await client.PostAsJsonAsync("/api/orders", payload);
-        var body = await response.Content.ReadFromJsonAsync<CreateOrderResponse>();
-
-        Assert.NotEqual(Guid.Empty, body!.Id);
-    }
-}
-```
-
-Для top-level `Program` добавь в приложение `public partial class Program { }`. Нужны `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql`, EF Core Npgsql provider и пространства имён для `ConfigureTestServices`, `RemoveAll` и `IDbContextOptionsConfiguration`.
-
-Если `AppDbContext` зарегистрирован через pooling/factory или приложение обращается к другим внешним системам при старте, замени соответствующие регистрации тоже. Заказ в примере должен соответствовать доменным инвариантам приложения.
-
-[Интеграционные тесты ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/test/integration-tests?view=aspnetcore-8.0).
-
-
-### Testcontainers
-
-```csharp
-/// <summary>
-/// Integration test fixture with real PostgreSQL and Redis.
-/// </summary>
-public class RepositoryTests : IAsyncLifetime
-{
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
-        .WithImage("postgres:16-alpine")
-        .WithDatabase("test_db")
-        .WithUsername("test")
-        .WithPassword("test")
-        .Build();
-
-    private readonly RedisContainer _redis = new RedisBuilder()
-        .WithImage("redis:7-alpine")
-        .Build();
-
-    public async Task InitializeAsync()
-    {
-        await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync());
-        await MigrateDatabase(_postgres.GetConnectionString());
-    }
-
-    public async Task DisposeAsync()
-    {
-        await Task.WhenAll(_postgres.DisposeAsync().AsTask(), _redis.DisposeAsync().AsTask());
-    }
-
-    [Fact]
-    public async Task Save_Order_CanBeRetrieved()
-    {
-        using var redis = await ConnectionMultiplexer.ConnectAsync(_redis.GetConnectionString());
-        var repo = new CachedOrderRepository(
-            new OrderRepository(_postgres.GetConnectionString()),
-            redis
-        );
-        var order = new OrderBuilder().Build();
-
-        await repo.Save(order);
-        var cached = await repo.Find(order.Id);
-
-        Assert.Equal(order.Id, cached!.Id);
-    }
-
-    private static async Task MigrateDatabase(string connectionString)
-    {
-        // Применяем миграции EF Core или SQL-скрипты
-        await using var context = new AppDbContext(
-            new DbContextOptionsBuilder<AppDbContext>()
-                .UseNpgsql(connectionString).Options);
-        await context.Database.MigrateAsync();
-    }
-}
-```
-
-### Respawn
-
-Respawn удаляет данные между тестами умнее, чем `TRUNCATE ALL`: учитывает FK-зависимости, не пересоздаёт схему.
-
-```csharp
-public class OrderRepositoryTests : IAsyncLifetime
-{
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder().Build();
-    private Respawner _respawner = null!;
-    private NpgsqlConnection _connection = null!;
-
-    public async Task InitializeAsync()
-    {
-        await _postgres.StartAsync();
-        _connection = new NpgsqlConnection(_postgres.GetConnectionString());
-        await _connection.OpenAsync();
-
-        await MigrateDatabase();
-
-        _respawner = await Respawner.CreateAsync(_connection, new RespawnerOptions
-        {
-            DbAdapter = DbAdapter.Postgres,
-            SchemasToInclude = new[] { "public" }
-        });
-    }
-
-    public async Task DisposeAsync()
-    {
-        await _connection.DisposeAsync();
-        await _postgres.DisposeAsync();
-    }
-
-    // Вызывается перед каждым тестом
-    private async Task ResetDatabase() => await _respawner.ResetAsync(_connection);
-
-    [Fact]
-    public async Task Find_AfterSave_ReturnsOrder()
-    {
-        await ResetDatabase();
-        var repo = new OrderRepository(_postgres.GetConnectionString());
-        var order = new OrderBuilder().Build();
-
-        await repo.Save(order);
-        var result = await repo.Find(order.Id);
-
-        Assert.Equal(order.Total, result!.Total);
-    }
-}
-```
-
-### WireMock
-
-```csharp
-/// <summary>
-/// Tests that use WireMock to stub external payment gateway HTTP calls.
-/// </summary>
-public class PaymentServiceTests : IDisposable
-{
-    private readonly WireMockServer _server = WireMockServer.Start();
-
-    [Fact]
-    public async Task Charge_SuccessResponse_ReturnsApproved()
-    {
-        _server.Given(Request.Create()
-                   .WithPath("/charge")
-                   .UsingPost())
-               .RespondWith(Response.Create()
-                   .WithStatusCode(200)
-                   .WithBodyAsJson(new { status = "approved", transactionId = "txn_123" }));
-
-        var service = new PaymentGatewayClient(_server.Urls[0]);
-
-        var result = await service.Charge("tok_valid", 100m);
-
-        Assert.Equal("approved", result.Status);
-    }
-
-    public void Dispose() => _server.Dispose();
-}
-```
-
-### InMemory-провайдер EF Core — когда можно
-
-InMemory провайдер — не реляционная БД. Он не поддерживает:
-- транзакции
-- FK-ограничения
-- SQL-запросы через `FromSqlRaw`
-- конкурентный доступ
-
-```csharp
-// Допустимо: тест чистой доменной логики через репозиторий
-// без проверки SQL-специфики
-var options = new DbContextOptionsBuilder<AppDbContext>()
-    .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-    .Options;
-using var context = new AppDbContext(options);
-
-// Недопустимо: тест транзакций, FK, индексов
-// — используй Testcontainers
-```
-
-Успешный `Find` сам по себе не доказывает cache hit: дополнительно проверь наличие ключа либо отсутствие обращения к исходному хранилищу в отдельном тесте. Для Respawn используй отдельную БД/схему на параллельного владельца: reset общей БД может удалить данные другого теста.
-
-## Подводные камни
-
-Fixture разделяет ресурсы, а не гарантирует изоляцию данных. Docker должен быть доступен; контейнер запускается до создания клиента приложения.
+Запуск приложения внутри процесса не проверяет реальную сеть, TLS и конфигурацию ingress. Хранилище в памяти не заменяет реляционную БД в проверках SQL. Ресурс может быть общим для набора тестов, но данные и порядок выполнения должны оставаться независимыми.
 
 ## См. также
 
-- [Устройство xUnit](08-xunit-internals.md)
-- [Кеширование в .NET](../../backend/caching/06-dotnet-cache.md)
-- [Оглавление раздела](README.md)
+- [Виды тестов](01-test-pyramid-and-types.md)
+- [Реализация на .NET](../../languages/csharp-dotnet/testing/06-integration-tests.md)
+
+---
+
+← [Данные для тестов](05-test-data.md) · [Оглавление раздела](README.md) · [Coverage и mutation testing](07-coverage-and-mutation.md) →

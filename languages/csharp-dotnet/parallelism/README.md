@@ -1,6 +1,6 @@
-# TPL & Parallel
+[Главная](../../../README.md) → [C# и .NET](../README.md) → TPL & Parallel
 
-[Главная](../../../README.md) · [Раздел](../README.md)
+# TPL & Parallel
 
 Набор конспектов по параллелизму в .NET: от низкоуровневого Task.Run до высокоуровневых паттернов конвейеров и MapReduce. Охватывает TPL, PLINQ, TPL Dataflow, Partitioner и типичные проблемы.
 

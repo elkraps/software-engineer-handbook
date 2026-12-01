@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Middleware Pipeline
+
 # Middleware Pipeline
 
-> Middleware — это единственное место, где можно перехватить запрос до контроллера и ответ после него. Порядок регистрации определяет поведение приложения.
+> Middleware оборачивает обработку HTTP-запроса; MVC/endpoint filters работают на своих внутренних границах. Порядок регистрации определяет поведение приложения.
+
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
 
 ## Содержание
+
 - [Концепция: цепочка RequestDelegate](#концепция-цепочка-requestdelegate)
 - [Use, Run, Map, MapWhen](#use-run-map-mapwhen)
 - [Порядок middleware — критически важен](#порядок-middleware--критически-важен)
@@ -11,8 +16,6 @@
 - [Встроенные middleware](#встроенные-middleware)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Концепция: цепочка RequestDelegate
 
@@ -142,10 +145,10 @@ graph TD
 
 | Нарушение | Что сломается |
 |-----------|--------------|
-| `UseAuthentication` после `UseAuthorization` | `User` не заполнен → авторизация всегда отказывает |
+| `UseAuthentication` после `UseAuthorization` | `User` не заполнен → endpoint policies могут получить неаутентифицированного пользователя |
 | `UseCors` до `UseRouting` | CORS не знает, какой endpoint матчится — не может применить политику |
 | `UseExceptionHandler` не первым | Исключения из middleware выше него не перехватываются |
-| `UseStaticFiles` после `UseRouting` | Статика попадает в routing, конфликтует с именованными маршрутами |
+| Статика до проверки доступа | Файл может быть отдан без ожидаемой endpoint-авторизации; порядок выбирают по политике доступа |
 
 ---
 
@@ -297,3 +300,7 @@ app.Map("/admin", branch => {
 - [04-routing.md](04-routing.md) — как `UseRouting` матчит endpoint
 - [06-exception-handling.md](06-exception-handling.md) — `UseExceptionHandler` подробно
 - [10-filters.md](10-filters.md) — фильтры как MVC-аналог middleware
+
+---
+
+← [Жизненный цикл запроса](02-request-lifecycle.md) · [Оглавление раздела](README.md) · [Routing](04-routing.md) →

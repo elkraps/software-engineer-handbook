@@ -1,118 +1,58 @@
-# Unit-тесты в .NET
+[Главная](../../README.md) → [Инженерные практики](../README.md) → [Тестирование](README.md) → Unit-тесты
 
-> Именование, параметризация и проверка одного поведения.
+# Unit-тесты
+
+> Проверяй наблюдаемое поведение небольшого участка логики.
 
 ## Содержание
 
-- [Выбор библиотек](#выбор-библиотек)
-- [Именование](#именование)
-- [Один assert — один тест](#один-assert--один-тест)
-- [Theory и InlineData](#theory-и-inlinedata)
+- [Сценарий и результат](#сценарий-и-результат)
+- [Разобранный пример: скидка](#разобранный-пример-скидка)
+- [Параметризация](#параметризация)
 - [Assertions](#assertions)
-- [Подводные камни](#подводные-камни)
+- [Один сценарий и несколько assertions](#один-сценарий-и-несколько-assertions)
 - [См. также](#см-также)
 
-## Выбор библиотек
+## Сценарий и результат
 
-xUnit, NUnit и MSTest подходят для .NET-тестов. Выбирай совместимый со стеком проекта фреймворк; особенности изоляции, parallel execution и жизненного цикла проверь для используемой версии.
+Имя теста должно объяснять условие и ожидаемый результат. Подготовь минимальные данные, выполни действие и проверь контракт. Несколько связанных утверждений допустимы; независимые сценарии лучше разделить.
 
-Здесь примеры рассчитаны на xUnit v2: `[Fact]`, `[Theory]`, `Assert` и `IAsyncLifetime` с `Task`. Доменные классы (`Order`, `Product`, `AppDbContext`) обозначают код приложения; фрагменты не являются отдельным готовым проектом.
+## Разобранный пример: скидка
 
-Для нового тестового проекта нужны runner/SDK, совместимые с выбранной версией xUnit. FluentAssertions — дополнительная библиотека: проверь лицензию версии перед добавлением. В большинстве примеров хватает стандартного `Assert`.
+Задаём контракт до реализации: цена неотрицательна, скидка от 0 до 100 включительно, денежные величины имеют согласованную точность. Для учебного примера с целыми минимальными единицами дробный остаток округляем вниз — это выбранное правило примера, не универсальное правило денег.
 
-[Документация xUnit](https://xunit.net/docs/shared-context).
+| Цена | Скидка | Ожидание | Зачем |
+|---|---|---|---|
+| 10000 | 10% | 9000 | Обычный расчёт |
+| 10000 | 0% | 10000 | Нижняя граница скидки |
+| 10000 | 100% | 0 | Верхняя граница скидки |
+| 0 | 10% | 0 | Нулевая цена |
+| 101 | 10% | 90 | Явное округление |
+| Отрицательная цена | Любая допустимая | Ошибка входа | Нарушение контракта |
+| 10000 | −1% или 101% | Ошибка входа | За границами диапазона |
 
-## Именование
+Проверка обычного случая не заменяет проверку границ. Ожидание задаётся независимо от алгоритма. [Табличный тест xUnit](../../languages/csharp-dotnet/testing/04-unit-tests.md#theory-и-inlinedata).
 
-Формат: `MethodName_Scenario_ExpectedResult`
+## Параметризация
 
-```csharp
-// Хорошо
-Calculate_WithTenPercentDiscount_ReducesTotalByTen()
-Process_WithExpiredCard_ThrowsPaymentException()
-Find_WithNonExistentId_ReturnsNull()
-Validate_WithEmptyEmail_ReturnsFalse()
-
-// Плохо
-Test1()
-CalculateTest()
-TestCalculateDiscount()
-ShouldCalculate()
-```
-
-## Один assert — один тест
-
-```csharp
-// Плохо — несколько проверок, при падении непонятно что сломалось
-[Fact]
-public void Process_ValidOrder_ProcessesCorrectly()
-{
-    var result = service.Process(order);
-    Assert.Equal(OrderStatus.Completed, result.Status);
-    Assert.NotNull(result.InvoiceId);
-    Assert.True(result.ProcessedAt > DateTime.UtcNow.AddSeconds(-1));
-}
-
-// Хорошо — каждый аспект отдельно
-[Fact]
-public void Process_ValidOrder_SetsStatusCompleted()
-{
-    var result = _service.Process(CreateValidOrder());
-    Assert.Equal(OrderStatus.Completed, result.Status);
-}
-
-[Fact]
-public void Process_ValidOrder_AssignsInvoiceId()
-{
-    var result = _service.Process(CreateValidOrder());
-    Assert.NotNull(result.InvoiceId);
-}
-```
-
-## Theory и InlineData
-
-```csharp
-[Theory]
-[InlineData(100, 10, 90)]
-[InlineData(200, 25, 150)]
-[InlineData(50,  0,  50)]
-[InlineData(0,   50, 0)]
-public void Calculate_WithDiscount_ReturnsCorrectTotal(
-    decimal price, decimal discountPercent, decimal expected)
-{
-    var service = new PricingService();
-    var order = new Order { BasePrice = price, DiscountPercent = discountPercent };
-
-    var result = service.Calculate(order);
-
-    Assert.Equal(expected, result.Total);
-}
-```
+Один набор правил проверяй таблицей входов и ожидаемых результатов. Для скидки полезны нулевая цена, нулевая скидка, обычный случай и границы допустимого процента. Невалидный ввод проверяй отдельно от корректного расчёта.
 
 ## Assertions
 
-**FluentAssertions** — читаемые ошибки и цепочки проверок:
+Сравнивай значимые значения и состояние. Исключение проверяй, когда оно является частью контракта; не закрепляй случайный текст ошибки. Двойники нужны для дорогих или недетерминированных границ, а не для каждого объекта.
 
-```csharp
-// MSTest / xUnit стандарт
-Assert.Equal(expected, actual);
-Assert.True(collection.Contains(item));
+## Один сценарий и несколько assertions
 
-// FluentAssertions
-actual.Should().Be(expected, because: "discount must reduce total");
-collection.Should().Contain(item).And.HaveCount(3);
-result.Should().BeOfType<OrderCreatedEvent>()
-      .Which.OrderId.Should().Be(expectedId);
-```
+Завершение заказа может одновременно означать статус Completed и наличие номера подтверждения. Несколько assertions допустимы, если описывают этот результат. Смешивание оплаты, возврата и отмены в одном тесте затрудняет диагностику: это разные сценарии.
 
-Сообщение FluentAssertions показывает ожидаемое и фактическое значения с контекстом, что облегчает разбор падения.
-
-## Подводные камни
-
-Один assert — полезный ориентир. Несколько независимых свойств лучше проверять отдельными тестами; образцы плохих тестов намеренно нарушают это правило.
+Сильный тест должен упасть при нарушении значимого правила. Не проверяй приватный вызов или количество внутренних объектов, если это не часть контракта. [Именование и проверки .NET](../../languages/csharp-dotnet/testing/04-unit-tests.md#один-сценарий--один-тест).
 
 ## См. также
 
 - [AAA и FIRST](02-aaa-first.md)
-- [Данные для тестов](05-test-data.md)
-- [Оглавление раздела](README.md)
+- [Test Doubles](03-test-doubles.md)
+- [Реализация на .NET](../../languages/csharp-dotnet/testing/04-unit-tests.md)
+
+---
+
+← [Test Doubles](03-test-doubles.md) · [Оглавление раздела](README.md) · [Данные для тестов](05-test-data.md) →

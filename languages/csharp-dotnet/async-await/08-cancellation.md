@@ -1,20 +1,23 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Async/Await в .NET](README.md) → CancellationToken
+
 # CancellationToken
 
 > Отмена в .NET — кооперативная. Задача сама решает, когда и как остановиться. Нельзя «убить» задачу извне.
 
+Версионная рамка: C#12/.NET8. Внутренние поля и compiler lowering ниже — учебные схемы, а не буквальная реализация BCL или переносимый allocation-контракт. Примеры с опущенными типами самостоятельны.
+
 ## Содержание
+
 - [Cooperative cancellation](#cooperative-cancellation)
 - [CancellationTokenSource и CancellationToken](#cancellationtokensource-и-cancellationtoken)
-- [Три способа реагировать на отмену](#три-способа-реагировать)
-- [Linked tokens: объединение источников](#linked-tokens)
-- [Timeout через CancellationTokenSource](#timeout)
-- [OperationCanceledException vs TaskCanceledException](#исключения)
-- [Регистрация callback на отмену](#callback)
-- [CancellationToken в ASP.NET Core](#в-aspnet-core)
+- [Три способа реагировать](#три-способа-реагировать)
+- [Linked tokens](#linked-tokens)
+- [Timeout](#timeout)
+- [Исключения](#исключения)
+- [Callback](#callback)
+- [В ASP.NET Core](#в-aspnet-core)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Cooperative cancellation
 
@@ -159,7 +162,7 @@ catch (OperationCanceledException)
 }
 ```
 
-`Task.Status` после отмены — `Canceled`, не `Faulted`. `await` бросит `OperationCanceledException`, `.Result` бросит `AggregateException` с `TaskCanceledException` внутри.
+Запрос отмены не меняет любой Task автоматически: producer должен завершить его как Canceled. SetException(new OperationCanceledException()) у TCS может оставить Faulted. `await` бросит `OperationCanceledException`, `.Result` бросит `AggregateException` с `TaskCanceledException` внутри.
 
 ---
 
@@ -185,7 +188,7 @@ using var reg = ct.Register(() => connection.Abort());
 
 ## В ASP.NET Core
 
-`HttpContext.RequestAborted` — `CancellationToken`, который отменяется когда клиент разрывает соединение. Автоматически передаётся в action-параметр с именем `CancellationToken` или `ct`:
+`HttpContext.RequestAborted` — `CancellationToken`, который отменяется когда клиент разрывает соединение. Автоматически передаётся в action-параметр типа CancellationToken (имя параметра не является условием):
 
 ```csharp
 [HttpGet("data")]
@@ -213,7 +216,7 @@ using var cts = new CancellationTokenSource(timeout);
 
 **`CancellationToken` не отменяет уже начатую операцию автоматически** — он отменяет только если операция его проверяет. `await Task.Delay(1_000_000, ct)` прервётся, но `Thread.Sleep(1_000_000)` — нет.
 
-**`Cancel()` бросает исключение, если callback бросил** — `CancellationTokenSource.Cancel()` по умолчанию **пробрасывает** первое исключение из callback'ов. Используй `Cancel(throwOnFirstException: false)` чтобы вызвать все callback'и и собрать все исключения в `AggregateException`.
+**`Cancel()` бросает исключение, если callback бросил** — `CancellationTokenSource.Cancel()` по умолчанию вызывает зарегистрированные callback и собирает их ошибки в AggregateException (как Cancel(false)); Cancel(true) прекращает обработку при первой ошибке.
 
 ---
 
@@ -221,3 +224,7 @@ using var cts = new CancellationTokenSource(timeout);
 
 - [09-advanced.md](09-advanced.md) — `Task.WhenAny` + отмена проигравших задач
 - [10-antipatterns.md](10-antipatterns.md) — fire-and-forget без отмены
+
+---
+
+← [ValueTask](07-valuetask.md) · [Оглавление раздела](README.md) · [Продвинутые сценарии: WhenAll, WhenAny, IAsyncEnumerable, Channels, TaskCompletionSource](09-advanced.md) →

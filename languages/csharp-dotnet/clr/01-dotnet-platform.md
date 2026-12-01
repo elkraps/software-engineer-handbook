@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [CLR Fundamentals](README.md) → .NET Platform: CLR, JIT, NativeAOT
+
 # .NET Platform: CLR, JIT, NativeAOT
 
 > Что происходит между `dotnet run` и первой инструкцией CPU — и почему это важно для понимания производительности.
 
+Версионная рамка примеров: C# 12/.NET 8. Более новые возможности отмечены отдельно. Схемы памяти и IL — объясняющие модели, а не переносимый бинарный контракт; независимые фрагменты с опущенными типами не являются одной программой.
+
 ## Содержание
+
 - [Компоненты .NET](#компоненты-net)
 - [Путь от кода до выполнения](#путь-от-кода-до-выполнения)
 - [JIT-компиляция](#jit-компиляция)
@@ -11,8 +16,6 @@
 - [NativeAOT](#nativeaot)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Компоненты .NET
 
@@ -54,7 +57,7 @@ graph TD
 | **SDK** | Компилятор + CLI + инструменты (для разработки) | JDK |
 | **Runtime** | CLR + BCL (для запуска) | JRE |
 
-**SDK vs Runtime:** на продакшн-сервер ставят только Runtime. SDK нужен только на машине разработчика и в CI.
+**SDK vs Runtime:** framework-dependent приложению нужен совместимый runtime. Self-contained/NativeAOT поставляют необходимые компоненты вместе с приложением; отдельный SDK для запуска обычно не нужен.
 
 ---
 
@@ -97,7 +100,7 @@ int Add(int a, int b) => a + b;
 
 ## JIT-компиляция
 
-**JIT** компилирует IL в нативный код **при первом вызове метода**. Результат кешируется в памяти — при повторных вызовах компиляция не повторяется.
+**JIT** компилирует IL в нативный код **при первом вызове метода**. Результат кешируется в памяти — при повторных вызовах обычно используется готовый код, но tiering и другие механизмы могут его перекомпилировать.
 
 **Оптимизации JIT (Tier 1):**
 
@@ -183,7 +186,7 @@ void Process(IAnimal animal) => animal.Speak();
 
 ## NativeAOT
 
-**NativeAOT** — компиляция IL в нативный код **при публикации** (`dotnet publish -r linux-x64`). Никакого JIT в runtime.
+**NativeAOT** — компиляция IL в нативный код **при публикации** с включённым PublishAot (например `dotnet publish -r linux-x64 -p:PublishAot=true`). Никакого JIT в runtime.
 
 ```mermaid
 flowchart LR
@@ -191,7 +194,7 @@ flowchart LR
     IL["IL"]
     AOT["AOT Compiler\n(at publish time)"]
     EXE["Self-contained\nnative executable"]
-    CPU["Direct CPU execution\n(no CLR, no JIT)"]
+    CPU["Direct CPU execution\n(runtime support included, no JIT)"]
 
     CS -->|"Roslyn"| IL
     IL -->|"ILCompiler"| AOT
@@ -204,15 +207,15 @@ flowchart LR
 | Сценарий | Причина |
 |----------|---------|
 | Serverless / AWS Lambda | Cold start критичен — нет JIT warm-up |
-| CLI-утилиты | Мгновенный запуск, no runtime dependency |
-| Embedded / IoT | Ограниченные ресурсы, нет места для CLR |
+| CLI-утилиты | Может сократить startup; отдельная установка .NET runtime не нужна |
+| Embedded / IoT | Проверяют поддержку целевой ОС, размер и native dependencies |
 | Microservices с быстрым деплоем | Меньше памяти, быстрее готов принимать трафик |
 
 **Ограничения NativeAOT:**
 
 ```csharp
-// НЕ РАБОТАЕТ в NativeAOT:
-var type = Type.GetType("MyApp.SomeClass"); // dynamic type loading
+// Reflection requires reachable metadata; dynamic assembly loading is unsupported.
+var type = Type.GetType("MyApp.SomeClass"); // May work for a preserved, statically reachable type.
 var asm = Assembly.LoadFrom("plugin.dll");  // dynamic assembly loading
 Activator.CreateInstance(type);             // если тип не в AOT graph
 
@@ -227,9 +230,9 @@ public partial class AppJsonContext : JsonSerializerContext { }
 
 ## Подводные камни
 
-**Cold start в serverless:** JIT-приложение на AWS Lambda может добавлять 500–2000 мс к cold start. NativeAOT или ReadyToRun (`<PublishReadyToRun>true</PublishReadyToRun>`) решают это.
+**Cold start в serverless:** Startup измеряют для конкретного пакета, зависимостей и среды. NativeAOT или ReadyToRun могут уменьшить JIT-вклад, но не устраняют сетевую и прикладную инициализацию.
 
-**ReadyToRun (R2R):** компромисс между JIT и NativeAOT — pre-JIT-ed код включается в сборку, CLR всё ещё присутствует. Быстрый старт без ограничений NativeAOT.
+**ReadyToRun (R2R):** компромисс между JIT и NativeAOT — pre-JIT-ed код включается в сборку, CLR всё ещё присутствует. R2R сохраняет runtime/JIT и увеличивает размер публикации; выигрыш startup и ограничения проверяют на приложении.
 
 ```xml
 <PropertyGroup>
@@ -248,3 +251,7 @@ public partial class AppJsonContext : JsonSerializerContext { }
 
 - [04-stack-heap.md](04-stack-heap.md) — как CLR организует память на stack и heap
 - [07-gc.md](07-gc.md) — Garbage Collector: поколения, фазы, паузы
+
+---
+
+[Оглавление раздела](README.md) · [Value Types vs Reference Types](02-value-reference-types.md) →

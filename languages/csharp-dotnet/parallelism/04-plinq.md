@@ -1,18 +1,21 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [TPL & Parallel](README.md) → PLINQ (Parallel LINQ)
+
 # PLINQ (Parallel LINQ)
 
 > Добавь `.AsParallel()` — и LINQ-запрос выполнится на нескольких ядрах. Но это не серебряная пуля.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [Как работает AsParallel](#как-работает-asparallel)
-- [WithDegreeOfParallelism и WithCancellation](#withdegreeofparallelism)
+- [WithDegreeOfParallelism](#withdegreeofparallelism)
 - [AsOrdered / AsUnordered](#asordered--asunordered)
 - [ForAll vs foreach](#forall-vs-foreach)
 - [Merge options](#merge-options)
-- [Когда PLINQ помогает и мешает](#когда-помогает-и-мешает)
+- [Когда помогает и мешает](#когда-помогает-и-мешает)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Как работает AsParallel
 
@@ -190,8 +193,8 @@ var sorted = source
 ## Когда помогает и мешает
 
 **Помогает:**
-- CPU-bound трансформация большой коллекции (>10 000 элементов)
-- Тяжёлые вычисления на каждый элемент (>1 мс)
+- CPU-bound трансформация достаточно большой коллекции по измерениям
+- Тяжёлые вычисления на каждый элемент с заметной стоимостью по измерениям
 - Агрегации: `Sum`, `Average`, `Aggregate`
 - Поиск с тяжёлым предикатом: `Any`, `First`
 
@@ -253,11 +256,11 @@ var result = logEntries
 
 ## Подводные камни
 
-**`OrderBy` + `AsOrdered` — двойная сортировка.** `AsOrdered` сохраняет исходный порядок, `OrderBy` сортирует. Если обе применены — лишняя работа. Выбирай что-то одно.
+**AsOrdered и OrderBy имеют разный смысл:** первое сохраняет порядок источника, второе задаёт порядок ключей. Это не универсальное утверждение о двух физических сортировках; выбирай нужную семантику и измеряй план выполнения.
 
 **`GroupBy` в PLINQ** — не дружит с параллелизмом. PLINQ частично переходит на sequential mode. Если группировка — ключевая операция, PLINQ может не ускорить.
 
-**Исключения — всегда `AggregateException`.** Даже `OperationCanceledException` при отмене оборачивается. Ловить через `ae.Flatten().InnerExceptions`.
+**Исключения:** ошибки участников обычно агрегируются; согласованная отмена через WithCancellation и тот же токен может дать OperationCanceledException напрямую. Смотри также последовательный fallback и контракт query.
 
 **Мутация источника во время итерации** — undefined behavior. PLINQ читает источник с нескольких потоков, любая мутация — race condition.
 
@@ -268,3 +271,7 @@ var result = logEntries
 - [03-parallel.md](03-parallel.md) — Parallel.ForEach как альтернатива для итераций
 - [06-partitioning.md](06-partitioning.md) — как PLINQ разделяет данные на partitions
 - [07-problems.md](07-problems.md) — overhead параллелизма: когда PLINQ делает хуже
+
+---
+
+← [Parallel.*](03-parallel.md) · [Оглавление раздела](README.md) · [TPL Dataflow](05-dataflow.md) →

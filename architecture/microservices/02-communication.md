@@ -1,8 +1,11 @@
+[Главная](../../README.md) → [Архитектура](../README.md) → [Микросервисы](README.md) → Коммуникация между сервисами
+
 # Коммуникация между сервисами
 
-> Три способа сервисам говорить друг с другом — синхронный REST, высокопроизводительный gRPC, асинхронный broker — и два способа координировать flow между ними.
+> Контракт определяет не только формат сообщения, но и то, как участники узнают об успехе, задержке или неоднозначном результате.
 
 ## Содержание
+
 - [HTTP/REST](#httprest)
 - [gRPC](#grpc)
 - [Message Broker](#message-broker)
@@ -12,174 +15,89 @@
 
 ## HTTP/REST
 
-Синхронный, человекочитаемый, универсальный. Де-факто стандарт для публичных API.
+HTTP предоставляет методы, статусы и заголовки. REST — архитектурный стиль; JSON и синхронный обработчик не являются его обязательным определением. Для нашего магазина используем HTTP API ресурсов.
 
-Версионирование API — обязательно:
-
-```csharp
-// Через URL (наиболее распространённый)
-app.MapGroup("/api/v1").MapOrdersV1();
-app.MapGroup("/api/v2").MapOrdersV2();
-
-// Через заголовок
-app.MapGet("/orders/{id}", context =>
-{
-    var version = context.Request.Headers["API-Version"].FirstOrDefault() ?? "1";
-});
-
-// Через Content-Type negotiation: Accept: application/vnd.myapi.v2+json
+```http
+GET /orders/o-42 HTTP/1.1
+Host: orders.example.test
+Accept: application/json
 ```
 
-Рекомендации: никогда не ломай существующие endpoint'ы — только добавляй новые версии; предупреждай о deprecation заранее (`Deprecation: true` заголовок); ограничивай число поддерживаемых версий (обычно 2-3).
+Успешный ответ может содержать `{"id":"o-42","status":"AwaitingPayment"}`. Если создание заказа принято в фоновую обработку, контракт должен объяснять, где проверять результат; ответ о принятии ещё не означает завершённый платёж.
+
+После таймаута клиент не знает, был ли заказ создан. Идемпотентность означает одинаковый запрошенный эффект повторных одинаковых операций, а не обязательное равенство ответов. Для создания с повтором в этом учебном контракте вводим ключ операции: сервер хранит результат и проверяет совпадение параметров. Одного заголовка без серверной реализации недостаточно.
+
+Схему меняют с учётом существующих клиентов. Новое необязательное поле может быть совместимым; переименование обязательного поля обычно требует переходного периода или новой версии. Версия в URL — один из вариантов, не универсальная обязанность. [Маршруты и клиент .NET](../../languages/csharp-dotnet/microservices/02-communication.md#httprest).
 
 ## gRPC
 
-Binary protocol (Protocol Buffers) поверх HTTP/2. Строгий контракт, высокая производительность, поддержка стриминга.
+gRPC задаёт удалённые методы через описание сервиса; распространённый вариант использует Protobuf и HTTP/2. Есть unary, server streaming, client streaming и двунаправленные вызовы. Ни бинарный формат, ни генерация клиента не устраняют сетевые ошибки.
+
+Минимальный контракт чтения заказа:
 
 ```protobuf
-// order.proto
 syntax = "proto3";
 package orders;
-
-service OrderService {
-    rpc GetOrder (GetOrderRequest) returns (Order);                    // Unary
-    rpc StreamOrders (StreamOrdersRequest) returns (stream Order);     // Server streaming
-    rpc BulkCreate (stream CreateOrderRequest) returns (BulkCreateResponse); // Client streaming
-    rpc OrderChat (stream ChatMessage) returns (stream ChatMessage);   // Bidirectional
+service Orders {
+  rpc GetOrder (GetOrderRequest) returns (OrderReply);
 }
-
 message GetOrderRequest { string order_id = 1; }
-message Order {
-    string id = 1;
-    string user_id = 2;
-    double amount = 3;
-    OrderStatus status = 4;
-}
-enum OrderStatus { PENDING = 0; PAID = 1; SHIPPED = 2; }
-```
-
-```csharp
-builder.Services.AddGrpc();
-app.MapGrpcService<OrderGrpcService>();
-
-public class OrderGrpcService : OrderService.OrderServiceBase
-{
-    public override async Task<Order> GetOrder(GetOrderRequest request, ServerCallContext context)
-    {
-        var order = await _repository.FindAsync(request.OrderId, context.CancellationToken);
-        if (order is null)
-            throw new RpcException(new Status(StatusCode.NotFound, $"Order {request.OrderId} not found"));
-
-        return new Order { Id = order.Id, Amount = (double)order.Amount };
-    }
-
-    public override async Task StreamOrders(
-        StreamOrdersRequest request,
-        IServerStreamWriter<Order> responseStream,
-        ServerCallContext context)
-    {
-        await foreach (var order in _repository.StreamAsync(context.CancellationToken))
-        {
-            await responseStream.WriteAsync(new Order { Id = order.Id });
-            if (context.CancellationToken.IsCancellationRequested) break;
-        }
-    }
+message OrderReply {
+  string order_id = 1;
+  int64 amount_minor = 2;
+  string currency = 3;
 }
 ```
 
-gRPC vs REST:
+`amount_minor` — целое число минимальных денежных единиц по договорённости этого API. Вызов получает deadline; отмена ожидания не доказывает отмену уже совершённого эффекта на сервере. Схему и совместимость нужно поддерживать так же, как для HTTP API. [Сервер и deadline в .NET](../../languages/csharp-dotnet/microservices/02-communication.md#grpc).
 
-| Критерий | REST (JSON) | gRPC (Protobuf) |
-|---------|------------|-----------------|
-| Контракт | OpenAPI (опционально) | .proto (обязательно) |
-| Сериализация | JSON (текст) | Binary (компактнее в 5-10x) |
-| Скорость | Средняя | Высокая |
-| Streaming | Ограниченный (SSE) | Полноценный (4 режима) |
-| Браузер | Да | Только через gRPC-Web |
-| Code gen | Необязательно | Автоматически из .proto |
-| Применение | Публичный API | Internal service-to-service |
+| Вопрос выбора | HTTP API с JSON | gRPC с Protobuf |
+|---|---|---|
+| Кто потребитель? | Удобен для широкого круга HTTP-клиентов | Требует подходящего стека; браузерная интеграция оценивается отдельно |
+| Как устроен контракт? | Например, OpenAPI и проверки совместимости | Описание сервиса и сгенерированные типы |
+| Нужен поток сообщений? | Возможен с подходящим протоколом/форматом | Встроенные виды streaming RPC |
+| Что быстрее? | Измерять на своём payload и нагрузке | Измерять вместе со стоимостью сериализации и сети |
 
 ## Message Broker
 
-Асинхронная коммуникация через очередь/топик (Kafka, RabbitMQ — детали брокеров вне этого файла).
+В асинхронном обмене отправитель передаёт сообщение брокеру, а обработчик выполняется отдельно. Подтверждение публикации и подтверждение обработки — разные события. Долговечность, порядок и повторная доставка зависят от брокера и его настроек; не следует переносить гарантию одной очереди на всю систему.
 
-**Event Notification** — минимальный payload, получатель сам запрашивает детали:
-
-```json
-{ "type": "OrderCreated", "orderId": "123", "timestamp": "2024-01-15T10:00:00Z" }
-```
-
-Получатель делает HTTP-запрос к Order Service за деталями. Минус: дополнительный round-trip, coupling к API.
-
-**Event-Carried State Transfer** — полный payload в событии:
+Для нашего контракта предполагаем возможные повторные доставки. Событие содержит стабильный `messageId` для дедупликации и идентификатор бизнес-объекта:
 
 ```json
-{
-  "type": "OrderCreated",
-  "orderId": "123",
-  "userId": "456",
-  "items": [{"productId": "789", "qty": 2, "price": 100}],
-  "totalAmount": 200,
-  "timestamp": "2024-01-15T10:00:00Z"
-}
+{"messageId":"m-17","type":"OrderPlaced","orderId":"o-42","version":1}
 ```
 
-Получателю не нужен ещё один запрос. Минус: больший размер, сложнее версионирование.
+Это notification: Inventory должен запросить детали заказа, если они нужны. Такая зависимость от доступности Orders сохраняется даже при наличии брокера.
 
-Рекомендация: Event-Carried State Transfer для consumer'ов, которые должны работать автономно (без синхронной зависимости от источника события).
+Альтернатива — передать нужный снимок сразу:
+
+```json
+{"messageId":"m-17","type":"OrderPlaced","orderId":"o-42","version":1,
+ "items":[{"sku":"book-7","quantity":2}],"amountMinor":2400,"currency":"EUR"}
+```
+
+Теперь потребитель может работать без запроса деталей, но должен учитывать возраст данных и эволюцию схемы. Не нужно включать персональные данные «на всякий случай». [Граница обработчика .NET](../../languages/csharp-dotnet/microservices/02-communication.md#message-broker), [Outbox и Inbox](05-saga-outbox.md).
 
 ## Choreography vs Orchestration
 
-**Choreography** — децентрализованная координация:
+В choreography Orders публикует `OrderPlaced`, Payment реагирует и публикует `PaymentSucceeded`, Inventory отвечает своим событием. Правила реакции распределены; контракт событий связывает участников даже без прямого HTTP-вызова.
 
-```mermaid
-sequenceDiagram
-    participant O as Order Svc
-    participant P as Payment Svc
-    participant I as Inventory Svc
-    participant N as Notification Svc
+В orchestration координатор хранит состояние процесса и отправляет команды Payment и Inventory. У него понятна последовательность шагов, но нужно обеспечить восстановление его состояния и безопасное повторение команд. Координатор может иметь несколько экземпляров: централизованная логика не требует одного незащищённого процесса.
 
-    O->>Broker: OrderCreated
-    Broker->>P: OrderCreated
-    P->>Broker: PaymentProcessed
-    Broker->>I: PaymentProcessed
-    I->>Broker: InventoryReserved
-    Broker->>N: InventoryReserved
-    Broker->>O: InventoryReserved → update status
-```
-
-Каждый сервис знает только о своих событиях — слабая связанность, но сложно отследить весь flow (нет центральной точки), трудно добавить новый шаг (нужно изменять несколько сервисов).
-
-**Orchestration** — централизованный координатор:
-
-```mermaid
-sequenceDiagram
-    participant S as Saga Orchestrator
-    participant P as Payment Svc
-    participant I as Inventory Svc
-    participant N as Notification Svc
-
-    S->>P: ProcessPayment command
-    P-->>S: PaymentResult
-    S->>I: ReserveInventory command
-    I-->>S: InventoryResult
-    S->>N: SendNotification command
-    N-->>S: NotificationResult
-```
-
-Логика flow в одном месте (легко читать), но orchestrator знает обо всех сервисах (coupling) и становится единой точкой отказа. Зато легко добавить новый шаг.
-
-Рекомендация: Choreography для простых flows, Orchestration для сложных saga с несколькими компенсациями (см. [Saga и Outbox](05-saga-outbox.md)).
+Выбор определяется управляемостью бизнес-процесса: кто заметит отсутствие ответа, запустит компенсацию и объяснит оператору текущий статус? Число сервисов само по себе не даёт ответа. [Полная последовательность со сбоем](05-saga-outbox.md#saga--orchestration).
 
 ## Подводные камни
 
-- REST без версионирования с первого дня — любое изменение контракта ломает существующих клиентов; версионирование добавляют «потом», когда уже поздно.
-- gRPC для публичного браузерного API — требует gRPC-Web + прокси-слой, лишняя сложность там, где подошёл бы обычный REST.
-- Event Notification там, где consumer должен работать автономно (например, в offline-обработке) — вынуждает делать синхронный запрос обратно, теряя главное преимущество асинхронности.
-- Choreography, разросшаяся до 6+ сервисов в одном бизнес-процессе — flow невозможно восстановить по коду, только по трейсам; сигнал переходить на Orchestration.
+Представим: Payment списал деньги, ответ потерян, Orders повторяет запрос. Изменение протокола на gRPC не решит двойное списание. Нужны стабильный ключ платежа, проверка статуса и правила повтора. При асинхронном варианте тот же риск появляется после потерянного подтверждения обработки.
+
+Не умножай retry на каждом уровне без общего бюджета. Совместимость схемы проверь до независимого выпуска producer и consumer; успешный парсинг JSON ещё не доказывает совместимость бизнес-смысла.
 
 ## См. также
 
-- [Архитектурные парадигмы](01-architecture-paradigms.md)
-- [Saga и Outbox](05-saga-outbox.md) — практическое применение Choreography/Orchestration
-- [Reliability и Polly](04-reliability-polly.md) — что делать, когда синхронный вызов падает
+- [Отказоустойчивость](04-reliability.md) — deadline, retry и перегрузка.
+- [Saga и Outbox](05-saga-outbox.md) — фиксация результата и сообщения.
+
+---
+
+← [Архитектурные парадигмы и миграция](01-architecture-paradigms.md) · [Оглавление раздела](README.md) · [Паттерны данных](03-data-patterns.md) →

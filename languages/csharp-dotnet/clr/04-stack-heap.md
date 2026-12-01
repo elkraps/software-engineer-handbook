@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [CLR Fundamentals](README.md) → Stack и Heap
+
 # Stack и Heap
 
 > Два региона памяти с принципиально разной стоимостью аллокации и разным временем жизни данных.
 
+Версионная рамка примеров: C# 12/.NET 8. Более новые возможности отмечены отдельно. Схемы памяти и IL — объясняющие модели, а не переносимый бинарный контракт; независимые фрагменты с опущенными типами не являются одной программой.
+
 ## Содержание
+
 - [Stack](#stack)
 - [Stack Frame](#stack-frame)
 - [StackOverflowException](#stackoverflowexception)
@@ -11,8 +16,6 @@
 - [Стоимость аллокации](#стоимость-аллокации)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Stack
 
@@ -31,7 +34,7 @@ graph TD
 | Свойство | Значение |
 |----------|----------|
 | Размер | ~1 МБ на поток (Windows default) |
-| Аллокация | Передвинуть Stack Pointer — **1 инструкция CPU** |
+| Аллокация | Frame allocation is typically inexpensive; exact instructions depend on generated code |
 | Деаллокация | Автоматически при выходе из метода (SP назад) |
 | Thread safety | Каждый поток — свой стек, нет конкуренции |
 
@@ -39,7 +42,7 @@ graph TD
 
 ## Stack Frame
 
-При каждом вызове метода создаётся **stack frame** — блок памяти для:
+У вызова может быть **stack frame**; inlining, регистры и оптимизации меняют физическое размещение. Учебная схема показывает возможные данные:
 
 - Параметров метода (value types — сами данные, reference types — ссылки)
 - Локальных переменных (value types inline, reference types — ссылки)
@@ -128,7 +131,7 @@ graph TD
 
 ## Анатомия объекта на heap
 
-Каждый reference-type объект на heap имеет фиксированный header:
+Ниже пример распространённого CoreCLR x64 layout; это не гарантия для каждого .NET runtime:
 
 ```mermaid
 graph LR
@@ -184,12 +187,13 @@ graph LR
     end
 ```
 
-| Операция | Стоимость | GC Impact |
-|----------|-----------|-----------|
-| Stack alloc | ~1 нс | Нет |
-| Heap alloc (Gen0) | ~10–30 нс | Увеличивает GC pressure |
-| GC Gen0 collection | ~1 мс pause | Кратко |
-| GC Gen2 / Full GC | ~10–100 мс pause | Заметно |
+| Операция | Что оценивать |
+|---|---|
+| Stack/frame | Размер, ограничения стека и сгенерированный код |
+| Heap allocation | Объём и частоту allocations, lifetime объектов |
+| GC collection | Pause time, generation, нагрузку и heap size |
+
+Универсальные наносекунды и миллисекунды без benchmark здесь не задаются.
 
 **Heap-аллокация сама по себе быстрая** (pointer bump). Проблема не в скорости одной аллокации, а в **GC pressure** — чем больше аллоцируешь, тем чаще GC собирает, тем чаще паузы.
 
@@ -270,3 +274,7 @@ byte[] big = pool.Rent(200_000); // берём из пула, не из LOH
 - [07-gc.md](07-gc.md) — как GC собирает Gen0/1/2, LOH, POH
 - [05-struct-class-record.md](05-struct-class-record.md) — struct vs class: когда что выгоднее
 - [06-boxing.md](06-boxing.md) — как value type попадает на heap через boxing
+
+---
+
+← [string](03-string.md) · [Оглавление раздела](README.md) · [struct, class, record](05-struct-class-record.md) →

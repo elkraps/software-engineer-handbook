@@ -1,16 +1,19 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [TPL & Parallel](README.md) → Проблемы параллелизма
+
 # Проблемы параллелизма
 
 > False sharing, thread starvation и overhead — три причины, почему параллельный код может быть медленнее однопоточного.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [False Sharing](#false-sharing)
-- [Thread Starvation при смешивании sync и async](#thread-starvation)
+- [Thread Starvation](#thread-starvation)
 - [Overhead параллелизма](#overhead-параллелизма)
-- [Правило: CPU-bound vs I/O-bound](#правило-cpu-vs-io)
+- [Правило: CPU vs I/O](#правило-cpu-vs-io)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## False Sharing
 
@@ -139,7 +142,7 @@ await Parallel.ForEachAsync(urls,
 | Создание Task | ~200 bytes аллокации, scheduling overhead |
 | Partitioning | Разделение данных, создание Partitioner |
 | Синхронизация | lock / Interlocked / CAS на общие структуры |
-| Context switch | ~1–10 мкс на переключение потока |
+| Context switch | измеряемый overhead на переключение потока |
 | Cache invalidation | При доступе к общим данным |
 | Merge | Слияние результатов из разных потоков |
 
@@ -243,7 +246,7 @@ await Parallel.ForEachAsync(items,
 
 ## Подводные камни
 
-**Вложенный параллелизм** — thread explosion. Outer × inner = N² потоков:
+**Вложенный параллелизм** — thread explosion. Число работ может умножаться; число физических потоков не обязано быть N²:
 
 ```csharp
 // BAD: 8 * 8 = 64+ потока
@@ -293,3 +296,7 @@ await Parallel.ForEachAsync(apiRequests,
 - [03-parallel.md](03-parallel.md) — Parallel.ForEachAsync для смешанной работы
 - [06-partitioning.md](06-partitioning.md) — false sharing через неправильное partitioning
 - [08-patterns.md](08-patterns.md) — паттерны для избегания starvation и overhead
+
+---
+
+← [Partitioning и Work Stealing](06-partitioning.md) · [Оглавление раздела](README.md) · [Практические паттерны параллелизма](08-patterns.md) →

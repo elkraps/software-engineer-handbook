@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Примитивы синхронизации](README.md) → Concurrent коллекции
+
 # Concurrent коллекции
 
 > Thread-safe коллекции из System.Collections.Concurrent — lock striping, lock-free алгоритмы и immutability как стратегии для высокого параллелизма.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [ConcurrentDictionary\<K,V\>](#concurrentdictionarykv)
 - [ConcurrentQueue\<T\> и ConcurrentStack\<T\>](#concurrentqueuet-и-concurrentstackt)
 - [ConcurrentBag\<T\>](#concurrentbagt)
@@ -10,8 +15,6 @@
 - [Immutable коллекции](#immutable-коллекции)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## ConcurrentDictionary\<K,V\>
 
@@ -146,8 +149,8 @@ Connection Rent()
 | | ConcurrentQueue\<T\> | ConcurrentStack\<T\> |
 |---|---------------------|---------------------|
 | Алгоритм | Lock-free (segmented array) | Lock-free (linked list + CAS) |
-| Enqueue / Push | ~10-20 нс | ~10-20 нс |
-| Dequeue / Pop | ~10-20 нс | ~10-20 нс |
+| Enqueue / Push | измеряемый overhead | измеряемый overhead |
+| Dequeue / Pop | измеряемый overhead | измеряемый overhead |
 | Порядок | FIFO | LIFO |
 | Память | Сегменты (batch alloc, cache-friendly) | Node per item (GC pressure) |
 
@@ -224,7 +227,7 @@ void ProducerConsumerExample()
 
 ## Immutable коллекции
 
-**Что это:** коллекции из `System.Collections.Immutable`, которые **никогда не изменяются** после создания. Любая «модификация» создаёт новый экземпляр. Thread-safety через отсутствие мутации.
+**Что это:** коллекции из `System.Collections.Immutable`, которые **никогда не изменяются** после создания. Любая «модификация» создаёт новый экземпляр. Контейнер не меняется; изменяемые объекты-элементы и публикация новой ссылки требуют своей координации.
 
 **Паттерн: Interlocked.CompareExchange + immutable коллекция:**
 
@@ -273,8 +276,8 @@ ImmutableInterlocked.TryRemove(ref _config, key, out var removed);
 | Коллекция | Структура | Add/Remove |
 |-----------|-----------|------------|
 | `ImmutableList<T>` | Balanced tree | O(log n) |
-| `ImmutableDictionary<K,V>` | Hash-array mapped trie | O(log n) |
-| `ImmutableSortedSet<T>` | Red-black tree | O(log n) |
+| `ImmutableDictionary<K,V>` | Не часть публичного контракта; см. API и измерения | O(log n) |
+| `ImmutableSortedSet<T>` | Не часть публичного контракта; см. API и измерения | O(log n) |
 | `ImmutableArray<T>` | Array copy | O(n) — дорого |
 | `ImmutableStack<T>` | Linked list | O(1) |
 | `ImmutableQueue<T>` | Two stacks | Amortized O(1) |
@@ -336,3 +339,7 @@ async Task ProcessAsync()
 - [05-interlocked-volatile.md](05-interlocked-volatile.md) — CAS, который используют concurrent коллекции внутри
 - [06-async-sync.md](06-async-sync.md) — Channel\<T\> как async-альтернатива BlockingCollection
 - [08-problems.md](08-problems.md) — over-synchronization: когда concurrent коллекция не помогает
+
+---
+
+← [Async-совместимая синхронизация](06-async-sync.md) · [Оглавление раздела](README.md) · [Типичные проблемы синхронизации](08-problems.md) →

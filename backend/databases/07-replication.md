@@ -1,18 +1,20 @@
+[Главная](../../README.md) → [Backend](../README.md) → [Database Internals](README.md) → Репликация в PostgreSQL
+
 # Репликация в PostgreSQL
 
-> Репликация — это не backup. Это масштабирование чтения и основа HA. WAL — единственное, что гарантирует durability и делает репликацию возможной.
+> Репликация — это не backup. Это масштабирование чтения и основа HA. WAL обеспечивает восстановление и physical replication; сохранность подтверждённых данных зависит также от настроек flush, хранилища и выбранного failover.
 
 ## Содержание
+
 - [Master-Replica топология](#master-replica-топология)
 - [WAL — Write-Ahead Log](#wal--write-ahead-log)
 - [Streaming Replication (Physical)](#streaming-replication-physical)
 - [Синхронная vs асинхронная репликация](#синхронная-vs-асинхронная-репликация)
+- [Когда запись уже видна на реплике](#когда-запись-уже-видна-на-реплике)
 - [Logical Replication](#logical-replication)
 - [Physical vs Logical — сравнение](#physical-vs-logical--сравнение)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Master-Replica топология
 
@@ -39,7 +41,7 @@ graph LR
 
 ## WAL — Write-Ahead Log
 
-**WAL (Write-Ahead Log)** — журнал всех изменений PostgreSQL. Каждое изменение данных сначала записывается в WAL, затем применяется к heap. Гарантирует **Durability** (буква D в ACID).
+**WAL (Write-Ahead Log)** фиксирует изменения журналируемых объектов. WAL, необходимый для восстановления изменённой страницы, должен попасть на устойчивое хранилище раньше самой страницы. При `fsync=on` и обычном синхронном локальном commit подтверждение ждёт flush WAL, но не обязательно записи всех heap-страниц.
 
 ```mermaid
 sequenceDiagram
@@ -54,7 +56,7 @@ sequenceDiagram
     Note over Heap: async background: checkpoint writes heap
 ```
 
-Порядок: сначала WAL на диск → потом COMMIT ответ клиенту → потом (асинхронно) heap. Если БД упадёт после COMMIT — WAL восстановит heap при следующем старте.
+Схема показывает типичный путь commit; heap-страницы могут сбрасываться и до COMMIT при соблюдении write-ahead правила. Если БД упадёт после COMMIT — WAL восстановит heap при следующем старте.
 
 **Структура WAL:**
 - Разбит на сегменты по 16MB (настраивается `wal_segment_size`)
@@ -70,10 +72,10 @@ SELECT pg_current_wal_lsn();
 SELECT pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn();
 
 -- Отставание реплики в байтах
-SELECT pg_wal_lsn_diff(
-    pg_current_wal_lsn(),        -- primary LSN
-    pg_last_wal_receive_lsn()    -- replica LSN
-) AS lag_bytes;
+-- Run on the primary: compare its position with a connected standby replay position.
+SELECT application_name,
+       pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS replay_lag_bytes
+FROM pg_stat_replication;
 ```
 
 ---
@@ -108,7 +110,7 @@ wal_keep_size = 1GB        # сколько WAL хранить для отста
 # postgresql.conf
 hot_standby = on           # разрешить read-only запросы на replica
 
-# recovery.conf / postgresql.conf (PG 12+)
+# postgresql.conf (PG 12+); standby.signal enables standby mode
 primary_conninfo = 'host=primary-host port=5432 user=replication'
 ```
 
@@ -142,14 +144,14 @@ sequenceDiagram
     Client->>Primary: COMMIT
     Primary->>Primary: WAL fsync
     Primary->>Replica: WAL stream
-    Replica-->>Primary: ACK (WAL received)
+    Replica-->>Primary: ACK (WAL flushed)
     Primary-->>Client: OK (только после ACK от реплики)
 ```
 
 | | Синхронная | Асинхронная |
 |--|:----------:|:-----------:|
 | Primary ждёт | Подтверждения от реплики | Нет |
-| RPO (потери данных) | 0 (нет потери) | > 0 (до нескольких секунд) |
+| Риск потери подтверждённых транзакций | Зависит от уровня ACK и выбора сохранившего подтверждение узла | Отставание не ограничено несколькими секундами автоматически |
 | Latency COMMIT | Выше (+ roundtrip до реплики) | Ниже |
 | Когда использовать | Финансы, критические данные | Аналитика, read replicas |
 
@@ -164,18 +166,24 @@ synchronous_standby_names = 'replica1'  # ждать именно эту реп�
 # Или: ждать хотя бы 1 из 2
 synchronous_standby_names = 'ANY 1 (replica1, replica2)'
 
-# remote_write: primary ждёт только записи WAL на диск реплики (не применения)
+# remote_write: primary waits for the standby OS write, not durable flush or replay
 synchronous_commit = remote_write
 ```
 
 **`synchronous_commit` уровни:**
 - `off` — WAL не ждёт даже local fsync (максимальная производительность, риск потери данных при crash)
 - `local` — ждёт local fsync, не ждёт реплику
-- `remote_write` — ждёт запись WAL на диск реплики
+- `remote_write` — ждёт запись WAL в файловую систему ОС реплики, без гарантии устойчивости при отказе её ОС
 - `on` — ждёт flush WAL на диск реплики
 - `remote_apply` — ждёт применения WAL (строки видны на реплике)
 
 ---
+
+## Когда запись уже видна на реплике
+
+Клиент создал заказ на primary и сразу открыл его через read replica. Receive LSN означает получение WAL, flush — сохранение, replay — применение. Полученная запись ещё не обязана участвовать в SELECT до replay.
+
+Для read-after-write можно читать с primary либо ждать нужной позиции применения на выбранной реплике. `remote_apply` относится к подтверждающим синхронным standby, а не ко всем узлам пула. Существующий Repeatable Read snapshot сам по себе не обновится после ожидания. Синхронность настраивают вместе с `synchronous_standby_names`; RPO/RTO — цели восстановления, которые проверяют сценарием отказа, а не одним флагом.
 
 ## Logical Replication
 
@@ -214,7 +222,7 @@ FROM pg_stat_subscription;
 
 **Применения logical replication:**
 - Репликация отдельных таблиц (не всей БД)
-- Нулевое downtime при major version upgrade (реплицировать на новую версию)
+- Снижение downtime при major version upgrade (переключение и ограничения схемы планируют отдельно) (реплицировать на новую версию)
 - CDC (Change Data Capture) для потоковой обработки через Debezium
 - Реплицировать в другую СУБД через logical decoding plugins
 
@@ -225,7 +233,7 @@ FROM pg_stat_subscription;
 | | Physical (Streaming) | Logical |
 |--|:-------------------:|:-------:|
 | Что реплицируется | Байты WAL (всё) | Строки (DML события) |
-| Granularity | Вся БД или tablespace | Отдельные таблицы, строки |
+| Granularity | Весь кластер PostgreSQL | Отдельные таблицы, строки |
 | Cross-version | Нет (идентичные major versions) | Да (разные major versions) |
 | Фильтрация | Нет | Можно WHERE (PG 15+) |
 | DDL реплицируется | Да (автоматически) | Нет (нужно вручную) |
@@ -251,11 +259,11 @@ SELECT pg_drop_replication_slot('slot_name');
 
 **Logical replication не реплицирует DDL.** `ALTER TABLE`, `CREATE INDEX`, `DROP COLUMN` — нужно выполнять вручную на обоих серверах. При несоответствии схем subscription ломается.
 
-**Hot standby конфликты.** Если реплика выполняет долгий запрос, а primary пытается применить WAL с vacuum/удалением строк, которые читает запрос — возникает конфликт. PostgreSQL отменяет запрос на реплике:
+**Hot standby конфликты.** Если реплика выполняет долгий запрос, а standby применяет WAL с vacuum/удалением строк, которые читает запрос — возникает конфликт. PostgreSQL отменяет запрос на реплике:
 ```
 ERROR: canceling statement due to conflict with recovery
 ```
-Решение: увеличить `max_standby_streaming_delay` или `hot_standby_feedback = on`.
+Компромисс: больший delay увеличивает отставание, а `hot_standby_feedback` может задержать очистку на primary и увеличить bloat.
 
 **Асинхронная репликация = stale reads.** После failover на реплику — клиент может увидеть данные, которые первичный сервер записал, но реплика не успела применить. Важно это учитывать в бизнес-логике.
 
@@ -265,3 +273,7 @@ ERROR: canceling statement due to conflict with recovery
 
 - [08-high-availability.md](08-high-availability.md) — Patroni автоматизирует failover поверх streaming replication
 - [06-sharding.md](06-sharding.md) — репликация внутри каждого шарда
+
+---
+
+← [Шардирование](06-sharding.md) · [Оглавление раздела](README.md) · [High Availability: Patroni, pgBouncer, Raft](08-high-availability.md) →

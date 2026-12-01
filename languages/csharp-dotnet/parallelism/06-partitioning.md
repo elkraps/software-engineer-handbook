@@ -1,17 +1,20 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [TPL & Parallel](README.md) → Partitioning и Work Stealing
+
 # Partitioning и Work Stealing
 
 > Правильное разделение данных между потоками — разница между 4x ускорением и деградацией производительности.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
-- [Как ThreadPool распределяет работу при параллелизме](#как-threadpool-распределяет-работу)
-- [Range Partitioning vs Chunk Partitioning](#range-vs-chunk)
+
+- [Как ThreadPool распределяет работу](#как-threadpool-распределяет-работу)
+- [Range vs Chunk](#range-vs-chunk)
 - [Partitioner\<T\>: встроенные варианты](#partitionert-встроенные-варианты)
 - [Кастомный Partitioner](#кастомный-partitioner)
-- [Static vs Dynamic load balancing](#static-vs-dynamic)
+- [Static vs Dynamic](#static-vs-dynamic)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Как ThreadPool распределяет работу
 
@@ -44,7 +47,7 @@ graph TB
     end
 ```
 
-**Hill Climbing** медленно добавляет потоки (~1 в 500 мс). Если `Parallel.For` запросит 8 потоков, а в пуле только 4 — первые секунды будет работать на 4. Это важно для коротких задач: они могут завершиться раньше, чем пул успеет масштабироваться.
+Число потоков адаптируется; фиксированная скорость «один за 500ms» не является контрактом. Короткая задача может не получить ожидаемого параллелизма; проверяют очередь и занятость пула.
 
 ---
 
@@ -98,7 +101,7 @@ Parallel.ForEach(rangePartitioner, (range, state) =>
 });
 
 // 2. Range partitioner с явным размером chunk'а
-var customRange = Partitioner.Create(0, data.Length, chunkSize: 1000);
+var customRange = Partitioner.Create(0, data.Length, rangeSize: 1000);
 Parallel.ForEach(customRange, range =>
 {
     for (int i = range.Item1; i < range.Item2; i++)
@@ -163,13 +166,13 @@ public class KeyGroupPartitioner<TKey, TValue> : Partitioner<TValue>
     }
 }
 
-// Все заказы одного клиента обрабатываются на одном потоке
+// This static partitioner is consumed by PLINQ; Parallel.ForEach requires dynamic partitions.
 var partitioner = new KeyGroupPartitioner<string, Order>(
     orders, o => o.CustomerId);
 
-Parallel.ForEach(partitioner, order =>
+partitioner.AsParallel().ForAll(order =>
 {
-    // Нет race condition: один клиент = один поток
+    // A key is assigned to one partition; other writers still need coordination.
     UpdateCustomerBalance(order);
 });
 ```
@@ -201,13 +204,13 @@ Parallel.ForEach(dynamicPart, file =>
 - Маленький chunk → хорошая балансировка, много синхронизации
 - Большой chunk → мало синхронизации, плохая балансировка при неравномерной нагрузке
 
-.NET по умолчанию использует **adaptive chunk sizing**: начинает с малого chunk'а, увеличивает до 512.
+.NET по умолчанию использует **adaptive chunk sizing**: начинает с малого chunk'а, меняет размер по своей эвристике, без фиксированного API-предела 512.
 
 ---
 
 ## Подводные камни
 
-**Слишком маленький chunk** — при `chunkSize = 1` каждый поток синхронизируется на каждом элементе. Overhead доминирует. Минимальный разумный размер — 16–64 элемента.
+**Слишком маленький chunk** — при `chunkSize = 1` каждый поток синхронизируется на каждом элементе. Overhead доминирует. Размер выбирают по стоимости элемента и измерениям.
 
 **Range partitioning с `IEnumerable`** — невозможен. `IEnumerable` не поддерживает произвольный доступ по индексу. PLINQ/Parallel автоматически переключатся на chunk.
 
@@ -220,3 +223,7 @@ Parallel.ForEach(dynamicPart, file =>
 - [03-parallel.md](03-parallel.md) — как Parallel.* использует Partitioner
 - [04-plinq.md](04-plinq.md) — Partitioner в PLINQ
 - [07-problems.md](07-problems.md) — false sharing: другой тип проблемы с распределением данных
+
+---
+
+← [TPL Dataflow](05-dataflow.md) · [Оглавление раздела](README.md) · [Проблемы параллелизма](07-problems.md) →

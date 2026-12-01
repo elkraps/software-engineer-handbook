@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Примитивы синхронизации](README.md) → Kernel-mode примитивы
+
 # Kernel-mode примитивы
 
 > Mutex, Semaphore, EventWaitHandle — kernel-mode примитивы для cross-process синхронизации. Стоимость на порядок выше user-mode, поэтому используются только когда user-mode недостаточно.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [Mutex](#mutex)
 - [Semaphore](#semaphore)
 - [EventWaitHandle](#eventwaithandle)
@@ -10,8 +15,6 @@
 - [Правило выбора](#правило-выбора)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Mutex
 
@@ -73,7 +76,7 @@ void AccessSharedResource()
 - **Owner-based** — только поток, вызвавший `WaitOne()`, может вызвать `ReleaseMutex()`. Попытка из другого потока → `ApplicationException`.
 - **Рекурсивный** — один поток может вызвать `WaitOne()` несколько раз, нужно столько же `ReleaseMutex()`.
 - **Abandoned mutex** — если поток-владелец завершился без `ReleaseMutex()`, следующий ожидающий получит `AbandonedMutexException`. Это позволяет обнаружить crash предыдущего владельца.
-- **Стоимость** — каждый `WaitOne`/`ReleaseMutex` — syscall, ~1-2 мкс. Uncontended `lock` — ~20 нс. Разница в **100x**.
+- **Стоимость** — каждый `WaitOne`/`ReleaseMutex` — syscall, измеряемый overhead. Uncontended `lock` — измеряемый overhead. Разница в **100x**.
 
 ---
 
@@ -114,7 +117,7 @@ void AccessDatabase()
 | Cross-process | Да (именование) | Нет |
 | WaitAsync() | Нет | Да |
 | CancellationToken | Нет | Да |
-| Performance (uncontended) | ~1-2 мкс | ~20-50 нс |
+| Performance (uncontended) | измеряемый overhead | измеряемый overhead |
 | IDisposable | Да (WaitHandle) | Да |
 
 **Правило:** используйте `Semaphore` только для cross-process. Во всех остальных случаях — `SemaphoreSlim`.
@@ -123,7 +126,7 @@ void AccessDatabase()
 
 ## EventWaitHandle
 
-**Что это:** базовый класс для kernel-mode событий (`ManualResetEvent`, `AutoResetEvent`). Поддерживает именованные события для cross-process сигнализации.
+**Что это:** базовый класс для kernel-mode событий (`ManualResetEvent`, `AutoResetEvent`). Сам EventWaitHandle поддерживает именованные события на поддерживаемых ОС; AutoResetEvent и ManualResetEvent — локальные обёртки. Не предполагать одинаковую поддержку имён на Windows/Linux.
 
 ```csharp
 /// <summary>
@@ -178,19 +181,19 @@ int index = WaitHandle.WaitAny(handles);
 ```mermaid
 graph TB
     subgraph "User-mode (нет syscall)"
-        U1["Interlocked\n~5-10 нс"]
-        U2["SpinLock (uncontended)\n~10-20 нс"]
-        U3["lock / Monitor (uncontended)\n~20 нс"]
-        U4["SemaphoreSlim (uncontended)\n~20-50 нс"]
+        U1["Interlocked\nизмеряемый overhead"]
+        U2["SpinLock (uncontended)\nизмеряемый overhead"]
+        U3["lock / Monitor (uncontended)\nизмеряемый overhead"]
+        U4["SemaphoreSlim (uncontended)\nизмеряемый overhead"]
     end
 
-    subgraph "Kernel transition (~200-400 нс)"
+    subgraph "Kernel transition (измеряемый overhead)"
         SYSCALL["Переход user → kernel\nсохранение регистров\nпереключение таблиц страниц"]
     end
 
-    subgraph "Kernel-mode + context switch (~1-2 мкс)"
-        K1["Mutex.WaitOne\n~1-2 мкс"]
-        K2["AutoResetEvent.WaitOne\n~1-2 мкс"]
+    subgraph "Kernel-mode + context switch (измеряемый overhead)"
+        K1["Mutex.WaitOne\nизмеряемый overhead"]
+        K2["AutoResetEvent.WaitOne\nизмеряемый overhead"]
         K3["Thread.Sleep(1)\n~1-15 мс"]
     end
 
@@ -200,19 +203,11 @@ graph TB
 
 **Почему kernel-mode дороже:**
 
-1. **Syscall** — CPU переходит из ring 3 (user) в ring 0 (kernel): сохраняет состояние, переключает таблицы страниц. ~200-400 нс только на переход.
-2. **Context switch** — ОС вытесняет поток, запускает другой. Сохранение/восстановление регистров, сброс TLB. ~1-2 мкс.
+1. **Syscall** — CPU переходит из ring 3 (user) в ring 0 (kernel): сохраняет состояние, переключает таблицы страниц. измеряемый overhead только на переход.
+2. **Context switch** — ОС вытесняет поток, запускает другой. Сохранение/восстановление регистров, сброс TLB. измеряемый overhead.
 3. **Cache pollution** — после context switch L1/L2 кеш содержит данные другого потока. ~100+ нс на cache miss при возврате.
 
-| Операция | Время |
-|----------|-------|
-| Interlocked.Increment | ~5-10 нс |
-| SpinLock (uncontended) | ~10-20 нс |
-| lock (uncontended, thin lock) | ~20 нс |
-| SemaphoreSlim.Wait (uncontended) | ~20-50 нс |
-| Mutex.WaitOne (uncontended) | ~1-2 мкс |
-| Context switch | ~1-2 мкс |
-| Thread.Sleep(1) | ~1-15 мс |
+Точные timings syscall, ожиданий и блокировок требуют измерения на целевой ОС/CPU. Сравнивают contention, длительность ожидания и overhead, а не универсальные наносекунды.
 
 ---
 
@@ -289,3 +284,7 @@ WaitHandle.WaitAll(new WaitHandle[] { mutex1, mutex2 }); // не делать е
 - [03-rw-sem-event.md](03-rw-sem-event.md) — user-mode аналоги для синхронизации внутри процесса
 - [02-lock-monitor.md](02-lock-monitor.md) — lock/Monitor как основной инструмент
 - [08-problems.md](08-problems.md) — deadlock через порядок захвата
+
+---
+
+← [ReaderWriterLockSlim, SemaphoreSlim, ManualResetEventSlim](03-rw-sem-event.md) · [Оглавление раздела](README.md) · [Interlocked, volatile и lock-free алгоритмы](05-interlocked-volatile.md) →

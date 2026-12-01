@@ -1,8 +1,11 @@
+[Главная](../../README.md) → [Архитектура](../README.md) → [Микросервисы](README.md) → Service Discovery и API Gateway
+
 # Service Discovery и API Gateway
 
-> Как клиент находит нужный инстанс сервиса среди динамически меняющихся IP, и что стоит между внешним миром и десятками внутренних сервисов — Gateway, BFF, Service Mesh.
+> Различай поиск адреса сервиса, маршрутизацию клиентского запроса и управление внутренним сетевым обменом.
 
 ## Содержание
+
 - [Service Discovery](#service-discovery)
 - [API Gateway](#api-gateway)
 - [BFF (Backend for Frontend)](#bff-backend-for-frontend)
@@ -12,119 +15,53 @@
 
 ## Service Discovery
 
-Микросервисы динамически масштабируются — IP-адреса меняются. Service Discovery решает: «где сейчас живёт Payment Service?»
+Экземпляры сервиса появляются и исчезают, поэтому клиенту нужен способ найти доступный адрес по логическому имени. При client-side discovery клиент получает список экземпляров и выбирает один. При server-side discovery выбор делает промежуточный компонент или платформа.
 
-**Client-Side Discovery:**
+В Kubernetes обычный Service типа ClusterIP представляет группу подходящих Pod через стабильную точку доступа. DNS позволяет обращаться по имени, например `orders.shop.svc.cluster.local`. Headless Service не выделяет ClusterIP и используется иначе. Реализация перенаправления зависит от сетевого стека; kube-proxy не является обязательной частью любого решения.
 
-```mermaid
-graph LR
-    Client -->|"1. WHERE is payment-svc?"| Registry[("Service Registry (Consul / Eureka)")]
-    Registry -->|"2. 10.0.0.5:8080"| Client
-    Client -->|"3. HTTP request"| PS["Payment Service (10.0.0.5:8080)"]
-```
-
-Клиент сам запрашивает Registry и выбирает инстанс. Встроенный load balancing на стороне клиента.
-
-**Server-Side Discovery:**
-
-```mermaid
-graph LR
-    Client -->|"request"| LB["Load Balancer (Nginx / AWS ALB)"]
-    LB -->|"lookup"| Registry[(Service Registry)]
-    LB -->|"proxy to instance"| PS1[Payment Svc 1]
-    LB --> PS2[Payment Svc 2]
-```
-
-Клиент не знает о Registry — это забота Load Balancer/proxy. Проще для клиента, но добавляет дополнительный сетевой хоп.
-
-В Kubernetes service discovery встроен: объект `Service` — стабильное DNS-имя + virtual IP, `kube-proxy` роутит на нужные Pod'ы.
+Рассмотрим замену Pod Orders: новый Pod получает другой IP, но клиент продолжает использовать имя Service. Это не гарантирует сохранения уже открытого соединения со старым Pod. Нужны обработка разрыва, корректная остановка и проверка пригодности нового экземпляра. [Service и deployment YAML](08-deployment.md#kubernetes--ключевые-объекты).
 
 ## API Gateway
 
+Gateway принимает запрос и выбирает backend по пути, заголовкам или другой политике. Он скрывает внутреннюю адресацию, но добавляет сетевой переход и собственную нагрузку.
+
 ```mermaid
-graph LR
-    Client -->|HTTPS| GW["API Gateway (YARP / Ocelot)"]
-    GW -->|"/api/orders/*"| OS[Order Service]
-    GW -->|"/api/products/*"| PS[Product Service]
-    GW -->|"/api/users/*"| US[User Service]
-    GW -->|"Auth check"| AUTH[Auth Service]
+flowchart LR
+    C[Client] -->|HTTPS /api/orders/o-42| G[Gateway]
+    G -->|/orders/o-42| S[Orders Service]
+    S --> P1[Orders Pod A]
+    S --> P2[Orders Pod B]
 ```
 
-Функции API Gateway: **Routing** (маршрутизация по пути/заголовкам), **Authentication** (проверка JWT, OAuth2), **Rate Limiting** (защита от перегрузки), **SSL Termination** (TLS на gateway, внутри — обычный HTTP), **Request Aggregation** (один запрос клиента → несколько запросов к сервисам, агрегация ответа), **Protocol Translation** (REST → gRPC).
+Здесь gateway убирает только префикс `/api`, затем направляет запрос в Kubernetes Service. Нужно согласовать путь и timeout на обоих участках. Если backend ждёт платёж дольше, чем gateway ждёт backend, клиент может получить ошибку после успешного списания.
 
-```csharp
-// YARP (Yet Another Reverse Proxy) — официальный reverse proxy от Microsoft
-builder.Services.AddReverseProxy()
-    .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
-```
+TLS termination означает завершение одного TLS-соединения на gateway. Следующее соединение может снова использовать TLS или mTLS; внутренний HTTP — отдельный выбор окружения. Проверка входного токена не отменяет авторизацию бизнес-действия в Orders. Gateway не должен становиться владельцем правил оплаты и резерва.
 
-```json
-{
-  "ReverseProxy": {
-    "Routes": {
-      "orders-route": {
-        "ClusterId": "orders-cluster",
-        "Match": { "Path": "/api/orders/{**catch-all}" },
-        "Transforms": [{ "PathRemovePrefix": "/api/orders" }]
-      }
-    },
-    "Clusters": {
-      "orders-cluster": {
-        "Destinations": {
-          "destination1": { "Address": "http://order-service:8080/" },
-          "destination2": { "Address": "http://order-service-2:8080/" }
-        },
-        "LoadBalancingPolicy": "RoundRobin"
-      }
-    }
-  }
-}
-```
+[Маршрут YARP и настройка backend на .NET](../../languages/csharp-dotnet/microservices/06-gateway-discovery.md#api-gateway).
 
 ## BFF (Backend for Frontend)
 
-Специализированный API Gateway для конкретного типа клиента.
+BFF формирует API под конкретный клиент. Мобильному экрану заказа нужны статус, короткое название и итог; административному — подробная история. Вместо переноса всех объединений в каждый клиент BFF может подготовить нужное представление.
 
-```mermaid
-graph LR
-    Web[Web SPA] --> WBFF[Web BFF]
-    Mobile[Mobile App] --> MBFF[Mobile BFF]
-    WBFF & MBFF --> OS[Order Service]
-    WBFF & MBFF --> US[User Service]
-    WBFF & MBFF --> PS[Product Service]
-```
-
-Web BFF возвращает полные данные (большой экран, стабильный канал), Mobile BFF — компактные (маленький экран + лимит трафика). Каждый BFF оптимизирован под нужды своего клиента, а не служит компромиссом между всеми сразу.
+Он не обязан быть отдельным сервисом на каждый экран. Цена — ещё один контракт и возможное дублирование агрегации. Если каталог временно недоступен, мобильный BFF может вернуть заказ без изображения по согласованному контракту; отсутствие подтверждённого статуса платежа нельзя подменять успехом.
 
 ## Service Mesh
 
-Выносит cross-cutting concerns (mTLS, tracing, retry, circuit breaker) из кода приложения в **sidecar proxy**.
+Mesh предоставляет сетевые политики между сервисами: например, управление трафиком, взаимную аутентификацию и телеметрию. Sidecar — один вариант устройства; существуют и другие режимы, поэтому mesh нельзя определять только как «по контейнеру Envoy рядом с каждым приложением».
 
-```mermaid
-graph LR
-    subgraph "Pod: Order Service"
-        OS["Order Service :8080"] <--> SP1["Envoy Sidecar :15001"]
-    end
-    subgraph "Pod: Payment Service"
-        SP2["Envoy Sidecar :15001"] <--> PS["Payment Service :8080"]
-    end
-    SP1 <-->|"mTLS, trace"| SP2
-    SP1 & SP2 <-->|"config & telemetry"| CP["Control Plane (Istio Pilot)"]
-```
+Приложение всё равно отвечает за смысл операции, безопасный повтор и перенос причинного контекста. В Istio прокси могут создавать spans, но объединение входящего запроса с исходящим требует передачи контекста приложением или его instrumentation. Mesh не узнает сам, что исходящий платёж относится к конкретному входящему заказу.
 
-**Istio** — самый популярный Service Mesh: mTLS между сервисами автоматически (zero-trust network), Distributed Tracing без изменения кода (sidecar инжектирует заголовки), Traffic Management (A/B тестирование, canary deploy на уровне mesh), Circuit Breaker на уровне прокси, а не в коде каждого сервиса.
-
-Когда нужен Service Mesh: 20+ микросервисов, строгие security-требования, желание унифицировать cross-cutting concerns вместо реализации их в каждом сервисе отдельно (через Polly или аналоги — см. [Reliability и Polly](04-reliability-polly.md)).
+Выбор определяется требуемыми политиками, стоимостью эксплуатации и возможностями команды. Порог «20 сервисов» не является условием корректности. [Граница приложения .NET и mesh](../../languages/csharp-dotnet/microservices/06-gateway-discovery.md#service-mesh).
 
 ## Подводные камни
 
-- API Gateway, в который начинают заносить бизнес-логику (не только routing/auth/rate limiting) — превращается в God Object на уровне инфраструктуры и единую точку отказа для всей системы.
-- Client-Side Discovery без учёта отказа Registry — если сервис не может опросить registry, у него должен быть fallback (кешированный список инстансов), иначе один сбой Consul роняет все вызовы.
-- BFF «на всякий случай» для клиента, которого пока нет (например, будущее мобильное приложение) — преждевременная абстракция, лишний слой без потребителя.
-- Service Mesh внедряют ради «модности», а не из-за реальных 20+ сервисов — operational overhead (sidecar на каждый под, отдельный control plane) не окупается на малом масштабе.
+Два независимых слоя retry — в приложении и proxy — могут усилить перегрузку и повторить бизнес-эффект. Согласуй общий бюджет и владельца повтора. Gateway также требует нескольких экземпляров и проверки нагрузки, если его отказ блокирует всех клиентов. Статическое перечисление IP Pod обходит discovery и ломается при замене экземпляров.
 
 ## См. также
 
-- [Архитектурные парадигмы](01-architecture-paradigms.md)
-- [Reliability и Polly](04-reliability-polly.md) — то же самое, но в коде приложения вместо sidecar
-- [Observability](07-observability.md) — трейсинг, который Service Mesh даёт «бесплатно»
+- [Отказоустойчивость](04-reliability.md) — композиция ограничений.
+- [Observability](07-observability.md) — контекст и диагностика пути запроса.
+
+---
+
+← [Saga и Outbox](05-saga-outbox.md) · [Оглавление раздела](README.md) · [Observability](07-observability.md) →

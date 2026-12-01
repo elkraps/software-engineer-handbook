@@ -1,19 +1,22 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Async/Await в .NET](README.md) → Пайплайн выполнения async-метода
+
 # Пайплайн выполнения async-метода
 
 > Понять, где именно работает код — на каком потоке, в какой момент — ключ к правильному написанию async-кода.
 
+Версионная рамка: C#12/.NET8. Внутренние поля и compiler lowering ниже — учебные схемы, а не буквальная реализация BCL или переносимый allocation-контракт. Примеры с опущенными типами самостоятельны.
+
 ## Содержание
-- [Полный путь от вызова до результата](#полный-путь)
-- [Hot path: синхронное завершение](#hot-path)
-- [Cold path: асинхронное завершение](#cold-path)
+
+- [Полный путь](#полный-путь)
+- [Hot path](#hot-path)
+- [Cold path](#cold-path)
 - [ExecutionContext](#executioncontext)
 - [AsyncLocal\<T\>](#asynclocalt)
 - [Task.Yield()](#taskyield)
 - [Task.Run и SynchronizationContext](#taskrun-и-synchronizationcontext)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Полный путь
 
@@ -123,7 +126,7 @@ flowchart TD
 ```
 
 **Порядок:**
-1. `ExecutionContext.Capture()` — всегда, отключить нельзя
+1. ExecutionContext обычно переносится; поток контекста можно явно подавить через SuppressFlow при планировании работы
 2. `AsyncStateMachineBox` — создаётся один раз при первом async await, переиспользуется для всех последующих `await`-ов в том же методе
 3. Маршалинг continuation: через SyncContext или ThreadPool
 
@@ -144,9 +147,9 @@ flowchart TD
 | **Что** | Данные (AsyncLocal, Security) | Целевой «планировщик» |
 | **Зачем** | Пронести данные через async | Вернуться на нужный поток |
 | **Кто управляет** | Всегда захватывается builder'ом | Захватывается awaiter'ом |
-| **Можно отключить?** | Нет | Да, через `ConfigureAwait(false)` |
+| **Можно отключить?** | SuppressFlow для нужной границы планирования | Да, через `ConfigureAwait(false)` |
 
-`ExecutionContext` захватывается **всегда**, независимо от `ConfigureAwait(false)`. Это намеренно — иначе `AsyncLocal<T>` и security данные терялись бы через `await`.
+ConfigureAwait(false) само не подавляет ExecutionContext; обычный flow можно отдельно отключить для контролируемой границы через SuppressFlow. Это намеренно — иначе `AsyncLocal<T>` и security данные терялись бы через `await`.
 
 ---
 
@@ -232,7 +235,7 @@ public async Task Process(IEnumerable<Item> items)
 await Task.Run(async () =>
 {
     // Здесь SynchronizationContext.Current == null!
-    // Task.Run вызывает SetSynchronizationContext(null) перед выполнением
+    // Task.Run schedules on the default scheduler; do not infer literal internal calls.
     await SomeAsync(); // нет риска deadlock'а
 });
 ```
@@ -253,7 +256,7 @@ await Task.Factory.StartNew(async () =>
 
 **Код до первого await выполняется на потоке вызывающего.** Если до первого `await` есть тяжёлые вычисления — они блокируют вызывающий поток (UI или ASP.NET request thread).
 
-**`await` не гарантирует переключение потока.** Если Task уже завершён (`IsCompleted == true`), код продолжится на том же потоке — без переключения. Хочешь гарантированного переключения — используй `await Task.Yield()` или `await Task.Run(...)`.
+**`await` не гарантирует переключение потока.** Если Task уже завершён (`IsCompleted == true`), код продолжится на том же потоке — без переключения. Task.Yield принудительно уступает выполнение через планирование, но не гарантирует другой thread ID; Task.Run тоже не является обещанием ID для кода после его await.
 
 **После `await` поток может смениться.** Переменные, захваченные в замыканиях, могут использоваться из другого потока. `ThreadLocal<T>` после `await` может вернуть другое значение.
 
@@ -264,3 +267,7 @@ await Task.Factory.StartNew(async () =>
 - [01-threadpool.md](01-threadpool.md) — где выполняются continuation'ы
 - [03-state-machine.md](03-state-machine.md) — как MoveNext управляет переходами
 - [06-synchronization-context.md](06-synchronization-context.md) — как SyncContext влияет на маршалинг
+
+---
+
+← [Паттерн awaitable/awaiter](04-awaitable-pattern.md) · [Оглавление раздела](README.md) · [SynchronizationContext и ConfigureAwait](06-synchronization-context.md) →

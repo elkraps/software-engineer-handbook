@@ -1,20 +1,26 @@
+[Главная](../../README.md) → [Фундамент](../README.md) → [Принципы программирования и паттерны](README.md) → GoF: порождающие паттерны
+
 # GoF: порождающие паттерны
 
-> Как объекты создаются: Singleton, Factory Method / Abstract Factory, Builder, Prototype — и где каждый из них реально живёт в .NET-коде, а не только в учебниках.
+> Примеры и ограничения выбранного подхода; общая теория и реализации связаны точечными ссылками.
 
 ## Содержание
+
 - [Singleton](#singleton)
 - [Factory Method / Abstract Factory](#factory-method--abstract-factory)
+- [Чем отличаются фабрики на сценарии уведомлений](#чем-отличаются-фабрики-на-сценарии-уведомлений)
 - [Builder](#builder)
+- [Когда Builder даёт пользу](#когда-builder-даёт-пользу)
 - [Prototype](#prototype)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
+- [Реализация](#реализация)
 
 ## Singleton
 
 Гарантирует, что у класса существует **ровно один экземпляр**, и предоставляет глобальную точку доступа к нему.
 
-Когда использовать: логгер, конфигурация, пул соединений — объекты, которые дорого создавать и бессмысленно дублировать.
+Рассматривают, когда в выбранной области действительно нужен один владелец ресурса. Область может быть процессом или контейнером; Singleton не означает единственный экземпляр во всём кластере. Дороговизна создания сама по себе не доказывает нужный lifetime.
 
 ```mermaid
 classDiagram
@@ -25,30 +31,6 @@ classDiagram
         +DoWork()
     }
 ```
-
-Thread-safe реализации в .NET:
-
-```csharp
-// Вариант 1: Lazy<T> — рекомендуемый
-public sealed class ConnectionPool
-{
-    private static readonly Lazy<ConnectionPool> _lazy = new(() => new ConnectionPool());
-    public static ConnectionPool Instance => _lazy.Value;
-
-    private ConnectionPool() { /* expensive initialization */ }
-
-    public DbConnection Acquire() => /* ... */ null!;
-}
-
-// Вариант 2: static readonly field — CLR гарантирует thread-safety инициализации типа
-public sealed class AppConfig
-{
-    public static readonly AppConfig Instance = new();
-    private AppConfig() { }
-}
-```
-
-В реальном .NET-коде `IServiceCollection.AddSingleton<T>()` — DI-контейнер сам управляет lifetime, классический Singleton-паттерн руками нужен редко.
 
 Нюанс: Singleton — это глобальное состояние. Затрудняет тестирование (нельзя подменить в юнит-тесте без DI). Везде, где можно, предпочтительнее DI с `Singleton` lifetime.
 
@@ -80,39 +62,13 @@ classDiagram
     SmsFactory ..> SmsNotification : creates
 ```
 
-```csharp
-public static class NotificationFactory // Factory Method
-{
-    public static INotification Create(string channel) => channel switch
-    {
-        "email" => new EmailNotification(),
-        "sms" => new SmsNotification(),
-        "push" => new PushNotification(),
-        _ => throw new ArgumentException($"Unknown channel: {channel}", nameof(channel))
-    };
-}
-
-// Abstract Factory — семейства объектов
-public interface IUiFactory
-{
-    IButton CreateButton();
-    ITextBox CreateTextBox();
-}
-
-public class WindowsUiFactory : IUiFactory
-{
-    public IButton CreateButton() => new WindowsButton();
-    public ITextBox CreateTextBox() => new WindowsTextBox();
-}
-
-public class MacUiFactory : IUiFactory
-{
-    public IButton CreateButton() => new MacButton();
-    public ITextBox CreateTextBox() => new MacTextBox();
-}
-```
-
 Когда использовать: создание объекта содержит логику выбора типа, или нужно гарантировать совместимость создаваемых объектов (Abstract Factory — `WindowsUiFactory` никогда не создаст `MacButton`).
+
+## Чем отличаются фабрики на сценарии уведомлений
+
+Обычная функция Create(channel) выбирает Email или SMS — это simple factory. В Factory Method общий процесс отправки вызывает переопределяемый шаг создания транспорта; подкласс меняет создаваемый продукт. Abstract Factory нужна, если выбирают сразу согласованную пару: транспорт и форматтер одного провайдера. Одна фабрика отдельных объектов без такого семейства ещё не Abstract Factory.
+
+Паттерн отделяет создание от использования, но не делает все реализации взаимозаменяемыми автоматически: размер сообщения, ошибки и поддерживаемые возможности входят в контракт. [Разбор C#-фабрики](../../languages/csharp-dotnet/design/04-gof-creational.md#factory-method--abstract-factory).
 
 ## Builder
 
@@ -131,50 +87,19 @@ classDiagram
     }
 ```
 
-```csharp
-public class QueryBuilder
-{
-    private string _table = string.Empty;
-    private readonly List<string> _conditions = new();
-    private string _order = string.Empty;
+Например, построитель запроса последовательно получает таблицу, условие и порядок сортировки, после чего создаёт итоговое представление запроса.
 
-    public QueryBuilder From(string table)
-    {
-        _table = table;
-        return this;
-    }
+Когда использовать: объект с большим количеством параметров, многие опциональны. Много опциональных параметров — повод проверить читаемость создания и полноту результата, а не автоматическое требование Builder.
 
-    public QueryBuilder Where(string condition)
-    {
-        _conditions.Add(condition);
-        return this;
-    }
+## Когда Builder даёт пользу
 
-    public QueryBuilder OrderBy(string column)
-    {
-        _order = column;
-        return this;
-    }
+Запрос отчёта строят по шагам: период, фильтр подразделения, формат. Build отклоняет обратный период и отсутствие обязательного формата. Клиент получает завершённое значение и больше не зависит от последующих изменений builder. Иначе второй Build или добавленный фильтр могут незаметно изменить уже выданный результат.
 
-    public string Build()
-    {
-        var query = $"SELECT * FROM {_table}";
-        if (_conditions.Count > 0)
-            query += " WHERE " + string.Join(" AND ", _conditions);
-        if (!string.IsNullOrEmpty(_order))
-            query += $" ORDER BY {_order}";
-        return query;
-    }
-}
-```
-
-Usage: `new QueryBuilder().From("users").Where("age > 18").OrderBy("name").Build()`.
-
-В .NET: `IHostBuilder`, `IServiceCollection`, `StringBuilder`, `IConfigurationBuilder` — Builder повсюду.
-
-Когда использовать: объект с большим количеством параметров, многие опциональны. Телескопический конструктор (10 параметров) — сигнал, что нужен Builder.
+Показанный QueryBuilder иллюстрирует сборку представления; конкатенация строк сама не делает SQL параметризованным. Значения и имена объектов требуют разных правил обработки.
 
 ## Prototype
+
+Создаёт объект копированием прототипа. Явно определи, какие вложенные данные копируются, а какие остаются общими; поверхностное копирование изменяемых ссылок может нарушить изоляцию.
 
 Создание новых объектов путём **клонирования** существующего прототипа, а не через `new`.
 
@@ -192,38 +117,28 @@ classDiagram
     IPrototype <|.. Document
 ```
 
-```csharp
-public class Document : ICloneable
-{
-    public string Title { get; set; } = string.Empty;
-    public List<string> Sections { get; set; } = new();
-
-    public Document Clone()
-    {
-        return new Document
-        {
-            Title = Title,
-            Sections = new List<string>(Sections) // deep copy коллекции
-        };
-    }
-
-    object ICloneable.Clone() => Clone();
-}
-```
-
-Нюанс: `MemberwiseClone()` (встроен в `object`) делает **shallow copy** — для value types копирует значение, для reference types копирует ссылку. Без ручной обработки коллекций/вложенных объектов оригинал и клон делят одни и те же данные.
+Нюанс: поверхностная копия сохраняет ссылки на вложенные объекты. Без отдельного копирования изменяемых коллекций оригинал и клон могут разделять состояние; нужную глубину копирования определяет контракт объекта.
 
 Когда использовать: создание объекта дорого (загрузка из БД, тяжёлое вычисление), а нужен «такой же, но чуть другой».
 
 ## Подводные камни
 
-- Singleton руками вместо DI `AddSingleton<T>()` — теряется тестируемость и явность зависимостей, объект превращается в скрытое глобальное состояние.
-- Factory с гигантским `switch` по строкам — сам по себе нарушение OCP; для расширяемости лучше регистрация фабрик через DI или словарь делегатов.
+Singleton усложняет изоляцию тестов и управление временем жизни. Builder полезен для составного объекта, но избыточен для простой структуры данных. Фабрика должна скрывать реальную вариативность создания, а не добавляться формально.
+
+- Switch в точке сборки допустим для закрытого набора. Если подключаемые варианты должны добавляться независимо, выбирают регистрацию фабрик и явную обработку неизвестного типа.
 - Prototype без осознанного deep/shallow copy — самая частая причина «клон меняет оригинал», когда забывают клонировать вложенные коллекции/объекты.
-- Builder без immutability результата — если `Build()` возвращает mutable-объект, вызывающий код может продолжить менять его в обход builder-инвариантов.
+- Результат Builder должен защищать инварианты после Build: через неизменяемость либо проверяемые операции изменения. Сам паттерн не требует исключительно immutable объекта.
 
 ## См. также
 
-- [ООП — 4 принципа](01-oop-principles.md) — vtable и полиморфизм, на которых строятся Factory/Abstract Factory
+- [ООП — 4 принципа](01-oop-principles.md) — абстракция и полиморфизм, на которых строятся Factory/Abstract Factory
 - [GoF: структурные паттерны](05-gof-structural.md)
-- [Антипаттерны](08-antipatterns.md)
+- [Антипаттерны](07-antipatterns.md)
+
+## Реализация
+
+[Примеры на C#/.NET](../../languages/csharp-dotnet/design/04-gof-creational.md).
+
+---
+
+← [GRASP](03-grasp.md) · [Оглавление раздела](README.md) · [GoF: структурные паттерны](05-gof-structural.md) →

@@ -1,3 +1,5 @@
+[Главная](../../README.md) → [AI и агенты](../README.md) → [LLM, агенты и harness](README.md) → Inference: контекст, streaming и стоимость
+
 # Inference: контекст, streaming и стоимость
 
 > Стоимость и задержка зависят от входного контекста, генерации и числа обращений к модели.
@@ -9,6 +11,7 @@
 - [Параметры генерации](#параметры-генерации)
 - [Prompt caching и стоимость](#prompt-caching-и-стоимость)
 - [Подводные камни](#подводные-камни)
+- [См. также](#см-также)
 
 ## Что передаёт приложение
 
@@ -33,19 +36,17 @@ sequenceDiagram
 
 Streaming сокращает ожидание первого видимого текста по сравнению с ожиданием всего ответа. Он не ускоряет само вычисление токенов. Измерять полезно отдельно время до первого фрагмента, скорость дальнейшей генерации и полную задержку.
 
-Условный C# пример потребления потока, независимый от конкретного SDK:
+Независимый от языка псевдокод потребления потока:
 
-```csharp
-static async Task WriteResponseAsync(
-    IAsyncEnumerable<string> chunks,
-    CancellationToken cancellationToken)
-{
-    await foreach (var chunk in chunks.WithCancellation(cancellationToken))
-    {
-        Console.Write(chunk);
-    }
-}
+```text
+stream = request_generation(cancellation)
+for each event in stream:
+  if event is text_delta: render(event.text)
+  if event is error: report_failure(event)
+  if event is terminal: record_completion_status(event)
 ```
+
+Сетевой фрагмент не обязательно равен одному токену или завершённому ответу. Результат инструмента и частичный текст различают по типу события. Сборка JSON и выполнение действия ждут достаточного и проверенного результата.
 
 Отмену нужно передавать до сетевого запроса. Прекращение отрисовки само по себе не гарантирует прекращение генерации на сервере.
 
@@ -90,3 +91,7 @@ cost = uncached_input_tokens × input_rate
 - [KV-cache и контекст](01-llm-fundamentals.md)
 - [Вызовы инструментов](04-tool-use.md)
 - [Управление контекстом в harness](05-harness.md)
+
+---
+
+← [Обучение модели и поведение ассистента](02-training.md) · [Оглавление раздела](README.md) · [Tool use и function calling](04-tool-use.md) →

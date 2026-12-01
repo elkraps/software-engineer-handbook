@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Async/Await в .NET](README.md) → Продвинутые сценарии: WhenAll, WhenAny, IAsyncEnumerable, Channels, TaskCompletionSource
+
 # Продвинутые сценарии: WhenAll, WhenAny, IAsyncEnumerable, Channels, TaskCompletionSource
 
 > Инструменты для координации нескольких async-операций и построения конвейеров данных.
 
+Версионная рамка: C#12/.NET8. Внутренние поля и compiler lowering ниже — учебные схемы, а не буквальная реализация BCL или переносимый allocation-контракт. Примеры с опущенными типами самостоятельны.
+
 ## Содержание
+
 - [Task.WhenAll](#taskwhenall)
 - [Task.WhenAny](#taskwhenany)
 - [Parallel.ForEachAsync](#parallelforeachasync)
@@ -11,8 +16,6 @@
 - [TaskCompletionSource](#taskcompletionsource)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Task.WhenAll
 
@@ -35,7 +38,7 @@ var allTasks = new[] { GetUserAsync(id), GetOrdersAsync(id), GetPreferencesAsync
 var results = await Task.WhenAll(allTasks);
 ```
 
-**Обработка исключений** — при нескольких ошибках `await` бросает только первую. Все исключения доступны через `Task.Exception`:
+**Обработка исключений** — при нескольких ошибках await извлекает одну; не полагайся на хронологический порядок. Все исключения доступны через `Task.Exception`:
 
 ```csharp
 var allTask = Task.WhenAll(task1, task2, task3);
@@ -100,7 +103,7 @@ await cts.CancelAsync(); // отменить проигравших
 var result = await first;
 ```
 
-**Паттерн timeout без таймера:**
+**Паттерн ограничения ожидания (Task.Delay использует таймер):**
 
 ```csharp
 var dataTask = FetchDataAsync(ct);
@@ -118,7 +121,7 @@ return await dataTask;
 
 Параллельная обработка async-операций с ограничением степени параллелизма.
 
-`Task.WhenAll` — стартует все задачи одновременно (нет ограничения). `Parallel.ForEach` — блокирует потоки на `await`. `Parallel.ForEachAsync` — лучшее из двух миров:
+Task.WhenAll сам не запускает задачи и не ограничивает конкуренцию: ожидает переданные операции. Parallel.ForEach не принимает async body с корректным ожиданием; async lambda может стать async void. `Parallel.ForEachAsync` — лучшее из двух миров:
 
 ```csharp
 await Parallel.ForEachAsync(
@@ -190,7 +193,7 @@ sequenceDiagram
     S-->>C: Current = record 101
 ```
 
-**Под капотом:** компилятор генерирует state machine, реализующую `IAsyncEnumerator<T>` — двойную state machine: одна для `yield return`, другая для `await`. Объединены в одну struct.
+**Под капотом:** компилятор генерирует state machine, реализующую `IAsyncEnumerator<T>` ; он совмещает приостановки yield/await. Конкретный lowering не гарантирует две машины или одну struct.
 
 **`MoveNextAsync()` возвращает `ValueTask<bool>`** — оптимизация для случая, когда следующий элемент доступен синхронно (из того же batch).
 
@@ -305,7 +308,7 @@ var result = await WaitForExternalEvent();
 
 **`IAsyncEnumerable` и `IDisposable`** — `await foreach` автоматически вызывает `DisposeAsync()` на enumerator'е. Убедись, что твои ресурсы (подключения к БД) освобождаются в `finally` или `DisposeAsync`.
 
-**Channel не thread-safe для Writer/Reader** — `Writer` и `Reader` можно использовать из разных потоков, но не несколько `WriteAsync` конкурентно из одного потока без синхронизации (bounded channel с `Wait` mode).
+**Channel поддерживает конкурентных producers/consumers** при соответствующих настройках. SingleWriter/SingleReader=true — обещания вызывающего кода; выставлять их при нескольких конкурентных участниках нельзя. Wait mode даёт backpressure, но не запрещает многопоточность.
 
 ---
 
@@ -314,3 +317,7 @@ var result = await WaitForExternalEvent();
 - [08-cancellation.md](08-cancellation.md) — передача CancellationToken в WhenAny/WhenAll
 - [01-threadpool.md](01-threadpool.md) — Parallel.ForEachAsync и пул потоков
 - [10-antipatterns.md](10-antipatterns.md) — fire-and-forget вместо proper WhenAll
+
+---
+
+← [CancellationToken](08-cancellation.md) · [Оглавление раздела](README.md) · [Антипаттерны async/await](10-antipatterns.md) →

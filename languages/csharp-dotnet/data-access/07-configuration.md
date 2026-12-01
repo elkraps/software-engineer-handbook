@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [EF Core + LINQ: доступ к данным в .NET](README.md) → Fluent API vs Data Annotations: конфигурация EF Core
+
 # Fluent API vs Data Annotations: конфигурация EF Core
 
 > В DDD доменные сущности не должны зависеть от EF Core. Fluent API через IEntityTypeConfiguration<T> держит конфигурацию отдельно от домена. Data Annotations загрязняют доменный слой инфраструктурными деталями.
 
+Рамка примеров: EF Core8/.NET8; Npgsql8 и PostgreSQL16 там, где используется UseNpgsql. SQL и планы зависят от provider. Блоки с опущенной моделью/регистрациями самостоятельным приложением не являются.
+
 ## Содержание
+
 - [Приоритет конфигурации](#приоритет-конфигурации)
 - [Когда Data Annotations, когда Fluent API](#когда-data-annotations-когда-fluent-api)
 - [IEntityTypeConfiguration: структура](#ientitytypeconfiguration-структура)
@@ -11,9 +16,8 @@
 - [Global Query Filter (Soft Delete)](#global-query-filter-soft-delete)
 - [Owned Types](#owned-types)
 - [Подводные камни](#подводные-камни)
+- [Границы конфигурации](#границы-конфигурации)
 - [См. также](#см-также)
-
----
 
 ## Приоритет конфигурации
 
@@ -299,7 +303,7 @@ public class AppDbContext : DbContext
 
 ## Owned Types
 
-Owned type — Value Object, который хранится в столбцах той же таблицы, что и owner. Не имеет собственного DbSet и первичного ключа.
+Owned type — зависимая entity с ключом, обычно shadow PK при OwnsOne. Она принадлежит owner, не имеет собственного DbSet, может разделять таблицу owner или отображаться в отдельную; OwnsMany моделирует коллекцию. Это не тождественно complex type EF8.
 
 ```csharp
 /// <summary>
@@ -364,14 +368,14 @@ Owned types загружаются вместе с owner автоматичес�
 // WRONG: EF не умеет транслировать List<string> Contains через конвертер
 var orders = await dbContext.Orders
     .Where(o => o.Tags.Contains("urgent"))  // Tags — List<string> с конвертером
-    .ToListAsync();  // может упасть или выполниться на клиенте
+    .ToListAsync();  // Untranslatable predicate throws in EF8; no implicit client-side Where.
 
 // CORRECT: отдельная таблица для тегов или JSON-столбец (PostgreSQL)
 builder.Property(o => o.Tags)
     .HasColumnType("jsonb");  // PostgreSQL JSON
 ```
 
-**Owned Types и null.** Если owned type объявлен как nullable (`Address?`), EF Core при загрузке создаст объект с null-значениями (не вернёт null сам объект), если все столбцы NULL:
+**Owned Types и null.** Для optional owned reference в общей таблице все NULL могут означать отсутствие dependent: тогда навигация будет null. Нельзя предполагать обязательное создание пустого объекта:
 
 ```csharp
 // Явное указание nullable owned type
@@ -382,12 +386,20 @@ builder.OwnsOne(o => o.ShippingAddress, addr =>
 // Если все поля Address в БД NULL → o.ShippingAddress может быть null
 ```
 
-**Миграции и переименование столбцов.** Изменение `HasColumnName` в Fluent API генерирует `RENAME COLUMN` в миграции. На большой таблице это может быть долгой блокирующей операцией.
+**Миграции и переименование столбцов.** EF не всегда распознаёт намерение переименовать: проверь generated migration, исключи DropColumn/AddColumn с потерей данных и при необходимости используй RenameColumn. Блокировки зависят от СУБД и операции.
 
 ---
+
+## Границы конфигурации
+
+DataAnnotations модели EF задают mapping; SaveChanges не выполняет MVC-валидацию DTO. HasQueryFilter удобен для soft delete/tenant filtering, но не заменяет авторизацию: IgnoreQueryFilters и tracked-объекты требуют отдельного контроля. Конвертер mutable List требует ValueComparer для snapshot/equality; разделитель в строке не является полноценным форматом хранения, а jsonb сам по себе не гарантирует трансляцию произвольного CLR-выражения.
 
 ## См. также
 
 - [06-relationships.md](06-relationships.md) — конфигурация связей (HasOne/HasMany)
 - [02-efcore-architecture.md](02-efcore-architecture.md) — DbContext, OnModelCreating, ApplyConfigurationsFromAssembly
 - [04-projection-notracking.md](04-projection-notracking.md) — как QueryFilter влияет на запросы
+
+---
+
+← [EF Core: связи, навигационные свойства, cascade delete](06-relationships.md) · [Оглавление раздела](README.md) · [Dapper: micro-ORM и комбинирование с EF Core](08-dapper.md) →

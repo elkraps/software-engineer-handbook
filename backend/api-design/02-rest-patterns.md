@@ -1,19 +1,27 @@
+[Главная](../../README.md) → [Backend](../README.md) → [API и протоколы](README.md) → REST: версионирование, пагинация, ошибки
+
 # REST: версионирование, пагинация, ошибки
 
 > Паттерны, без которых любой REST API разваливается в production: обратная совместимость, стабильная пагинация, единый формат ошибок и HTTP-кеширование.
 
 ## Содержание
+
+- [Протокольный контракт](#протокольный-контракт)
 - [Версионирование API](#версионирование-api)
 - [Статус-коды HTTP](#статус-коды-http)
 - [Пагинация: offset vs cursor](#пагинация-offset-vs-cursor)
 - [Content Negotiation](#content-negotiation)
-- [Problem Details — RFC 7807](#problem-details--rfc-7807)
+- [Problem Details — RFC 9457](#problem-details--rfc-9457)
 - [ETag и условные запросы](#etag-и-условные-запросы)
-- [Idempotency-Key middleware](#idempotency-key-middleware)
+- [Разбор конкурентного изменения и страницы данных](#разбор-конкурентного-изменения-и-страницы-данных)
+- [Idempotency-Key](#idempotency-key)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
+- [Реализация](#реализация)
 
----
+## Протокольный контракт
+
+Версионирование определяется контрактом клиентов, а не библиотекой сервера. Cursor-пагинация требует стабильной сортировки и уникального дополнительного ключа. Для условной записи клиент отправляет If-Match, сервер атомарно проверяет версию и обновляет ресурс. Idempotency-Key связывай с операцией и содержимым запроса; конкурентные повторы и срок хранения результата должны иметь определённую семантику.
 
 ## Версионирование API
 
@@ -56,37 +64,6 @@ API-Version: 2.0
 
 ✅ «Чистые» URL.
 ❌ Нельзя протестировать из браузера напрямую, сложнее документировать.
-
-**.NET: Asp.Versioning (бывший Microsoft.AspNetCore.Mvc.Versioning):**
-
-```csharp
-builder.Services.AddApiVersioning(options =>
-{
-    options.DefaultApiVersion = new ApiVersion(1, 0);
-    options.AssumeDefaultVersionWhenUnspecified = true;
-    options.ReportApiVersions = true;  // заголовок api-supported-versions в ответе
-    options.ApiVersionReader = ApiVersionReader.Combine(
-        new UrlSegmentApiVersionReader(),
-        new HeaderApiVersionReader("X-Api-Version"),
-        new QueryStringApiVersionReader("api-version")
-    );
-});
-
-[ApiController]
-[Route("api/v{version:apiVersion}/orders")]
-[ApiVersion("1.0")]
-[ApiVersion("2.0")]
-public class OrdersController : ControllerBase
-{
-    [HttpGet]
-    [MapToApiVersion("1.0")]
-    public IActionResult GetV1() => Ok(new { version = "v1" });
-
-    [HttpGet]
-    [MapToApiVersion("2.0")]
-    public IActionResult GetV2() => Ok(new { version = "v2", extra = true });
-}
-```
 
 ---
 
@@ -155,40 +132,12 @@ GET /orders?limit=20&cursor=eyJpZCI6NDJ9
 ← следующая страница
 ```
 
-Курсор — base64 от идентификатора последнего элемента. В SQL транслируется в `WHERE id > :last_id ORDER BY id LIMIT 20`.
+В простом примере курсор кодирует последний идентификатор; в общем случае он содержит позицию по всем ключам сортировки и нужный контекст запроса. Base64 не является защитой данных. В SQL транслируется в `WHERE id > :last_id ORDER BY id LIMIT 20`.
 
-✅ Стабильная пагинация — нет пропусков при вставке.
+✅ Продолжение стабильного упорядочения; изменение ключей сортировки всё ещё может менять состав страниц.
 ✅ Нет дорогого `COUNT(*)`.
-✅ O(1) независимо от глубины страницы (нет OFFSET-скана).
+✅ Нет пропуска всех предыдущих строк через OFFSET при подходящем индексе; стоимость зависит от плана и числа возвращаемых строк.
 ❌ Нельзя перейти на произвольную страницу.
-
-```csharp
-public record PageResult<T>(IReadOnlyList<T> Data, string? NextCursor, bool HasMore);
-
-public async Task<PageResult<Order>> GetAsync(string? cursor, int limit)
-{
-    var query = _db.Orders.OrderBy(o => o.Id).AsQueryable();
-
-    if (cursor is not null)
-    {
-        var lastId = long.Parse(
-            Encoding.UTF8.GetString(Convert.FromBase64String(cursor)));
-        query = query.Where(o => o.Id > lastId);
-    }
-
-    // Берём limit+1 чтобы узнать есть ли следующая страница
-    var items = await query.Take(limit + 1).ToListAsync();
-    var hasMore = items.Count > limit;
-    if (hasMore) items.RemoveAt(items.Count - 1);
-
-    string? nextCursor = null;
-    if (hasMore)
-        nextCursor = Convert.ToBase64String(
-            Encoding.UTF8.GetBytes(items[^1].Id.ToString()));
-
-    return new PageResult<Order>(items, nextCursor, hasMore);
-}
-```
 
 ```mermaid
 sequenceDiagram
@@ -219,8 +168,6 @@ Accept: text/csv                 → CSV response
 Accept: application/vnd.myapi.v2+json  → vendor MIME type
 ```
 
-**Внутри ASP.NET Core:**
-
 ```
 1. Accept: application/xml
 2. ActionResult<T> → ObjectResult с Value = объект
@@ -230,20 +177,11 @@ Accept: application/vnd.myapi.v2+json  → vendor MIME type
 6. Если не найден и ReturnHttpNotAcceptable = true → 406 Not Acceptable
 ```
 
-```csharp
-builder.Services.AddControllers(options =>
-{
-    options.RespectBrowserAcceptHeader = true;
-    options.ReturnHttpNotAcceptable = true;
-})
-.AddXmlSerializerFormatters();
-```
-
 ---
 
-## Problem Details — RFC 7807
+## Problem Details — RFC 9457
 
-Стандартный формат ошибок. Единая схема вместо произвольных JSON-структур.
+Стандартный формат ошибок по RFC 9457, заменившему RFC 7807. Поля type/title/status/detail/instance имеют определённый смысл; расширения вроде errors — часть контракта данного API.
 
 ```json
 {
@@ -258,54 +196,6 @@ builder.Services.AddControllers(options =>
     "quantity": ["Must be greater than 0"]
   }
 }
-```
-
-**.NET 8 — глобальный обработчик:**
-
-```csharp
-public class GlobalExceptionHandler : IExceptionHandler
-{
-    private readonly ILogger<GlobalExceptionHandler> _logger;
-
-    public GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger)
-        => _logger = logger;
-
-    public async ValueTask<bool> TryHandleAsync(
-        HttpContext context,
-        Exception exception,
-        CancellationToken token)
-    {
-        _logger.LogError(exception, "Unhandled exception: {Message}", exception.Message);
-
-        var (status, title) = exception switch
-        {
-            NotFoundException    => (404, "Not Found"),
-            ValidationException  => (422, "Validation Failed"),
-            ConflictException    => (409, "Conflict"),
-            UnauthorizedException => (401, "Unauthorized"),
-            _                    => (500, "Internal Server Error")
-        };
-
-        var problem = new ProblemDetails
-        {
-            Status = status,
-            Title = title,
-            Detail = exception.Message,
-            Instance = context.Request.Path
-        };
-        problem.Extensions["traceId"] =
-            Activity.Current?.Id ?? context.TraceIdentifier;
-
-        context.Response.StatusCode = status;
-        await context.Response.WriteAsJsonAsync(problem, token);
-        return true;
-    }
-}
-
-// Program.cs
-builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
-builder.Services.AddProblemDetails();
-app.UseExceptionHandler();
 ```
 
 ---
@@ -334,99 +224,17 @@ sequenceDiagram
     Note over S: Если версия уже v6 — 412 Precondition Failed
 ```
 
-```csharp
-app.MapGet("/orders/{id:long}", async (long id, HttpContext ctx, IOrderService svc) =>
-{
-    var order = await svc.GetAsync(id);
-    if (order is null) return Results.NotFound();
-
-    var etag = $"\"{order.Version}\"";
-
-    // Проверка If-None-Match → 304 если не изменился
-    if (ctx.Request.Headers.IfNoneMatch == etag)
-        return Results.StatusCode(304);
-
-    ctx.Response.Headers.ETag = etag;
-    return Results.Ok(order);
-});
-
-// Для PUT/PATCH: If-Match предотвращает потерянное обновление (optimistic concurrency)
-app.MapPatch("/orders/{id:long}", async (long id, HttpContext ctx, UpdateRequest req, IOrderService svc) =>
-{
-    var ifMatch = ctx.Request.Headers.IfMatch.FirstOrDefault();
-    var order = await svc.GetAsync(id);
-    if (order is null) return Results.NotFound();
-
-    if (ifMatch is not null && ifMatch != $"\"{order.Version}\"")
-        return Results.StatusCode(412); // Precondition Failed
-
-    var updated = await svc.UpdateAsync(id, req);
-    ctx.Response.Headers.ETag = $"\"{updated.Version}\"";
-    return Results.Ok(updated);
-});
-```
-
 ---
 
-## Idempotency-Key middleware
+## Разбор конкурентного изменения и страницы данных
 
-Делает POST идемпотентным: клиент генерирует UUID, сервер кеширует результат по ключу.
+Два редактора прочитали версию v5. Первый обновил заказ и получил v6. Запрос второго с If-Match v5 должен завершиться 412, не перезаписав новые данные. Сравнение версии и запись выполняются атомарно в хранилище; предварительный GET и отдельный UPDATE без условия версии оставляют гонку. [Фрагмент .NET и его границы](../../languages/csharp-dotnet/api/01-rest-patterns.md#etag-и-условные-запросы).
 
-```csharp
-public class IdempotencyMiddleware
-{
-    private readonly RequestDelegate _next;
-    private readonly IDistributedCache _cache;
+Для cursor-пагинации сортировка по времени должна иметь уникальный дополнительный ключ: `(createdAt, id)`. Курсор продолжает выбранное упорядочение с тем же фильтром и правами доступа. Это не snapshot автоматически: удаления и изменения данных между страницами требуют отдельно оговорённых ожиданий. Непрозрачный курсор не заменяет проверку прав.
 
-    public IdempotencyMiddleware(RequestDelegate next, IDistributedCache cache)
-    {
-        _next = next;
-        _cache = cache;
-    }
+## Idempotency-Key
 
-    public async Task InvokeAsync(HttpContext context)
-    {
-        if (context.Request.Method != "POST" ||
-            !context.Request.Headers.TryGetValue("Idempotency-Key", out var key))
-        {
-            await _next(context);
-            return;
-        }
-
-        var cached = await _cache.GetStringAsync($"idem:{key}");
-        if (cached is not null)
-        {
-            context.Response.StatusCode = 200;
-            context.Response.ContentType = "application/json";
-            context.Response.Headers["X-Idempotency-Replayed"] = "true";
-            await context.Response.WriteAsync(cached);
-            return;
-        }
-
-        var original = context.Response.Body;
-        using var buffer = new MemoryStream();
-        context.Response.Body = buffer;
-
-        await _next(context);
-
-        buffer.Seek(0, SeekOrigin.Begin);
-        var body = await new StreamReader(buffer).ReadToEndAsync();
-
-        if (context.Response.StatusCode is >= 200 and < 300)
-        {
-            await _cache.SetStringAsync($"idem:{key}", body,
-                new DistributedCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24)
-                });
-        }
-
-        buffer.Seek(0, SeekOrigin.Begin);
-        await buffer.CopyToAsync(original);
-        context.Response.Body = original;
-    }
-}
-```
+Позволяет определить безопасный повтор POST при серверном учёте операции; одного ключа и кеширования тела ответа недостаточно.
 
 ---
 
@@ -434,17 +242,25 @@ public class IdempotencyMiddleware
 
 **Версионирование откладывают до первого breaking change** — и тогда спешно переделывают всё. Версионирование нужно закладывать с первого endpoint'а, даже если пока одна версия.
 
-**`total` в пагинации убивает производительность.** `SELECT COUNT(*)` на таблице в 100M строк — несколько секунд. Cursor-based пагинация не требует `total`. Если нужен count — отдавать приближённый (`reltuples` из PostgreSQL).
+**Стоимость total:** точный COUNT может быть дорогим; измерь запрос и реши, нужен ли он контракту. Приблизительное число допустимо только с явным обозначением приблизительности.
 
-**ETag по хешу тела — дорого при большом ответе.** Лучше использовать `rowversion`/`updated_at` из БД, который уже есть на объекте.
+**ETag должен валидировать именно представление.** Версия строки подходит только если все изменения представления отражаются в ней; связанные данные и варианты сериализации могут требовать другого валидатора. Для If-Match используется strong comparison.
 
 **Problem Details и 500.** Никогда не включать внутренние детали исключения в `detail` в production — утечка информации. Только в Development среде. В production — только `traceId` для корреляции с логами.
 
-**`Idempotency-Key` не защищает от race condition.** Если два запроса с одним ключом приходят одновременно — оба могут пройти мимо кеша. Нужна distributed lock вокруг операции (Redis `SET NX`).
+**Гонка одинаковых ключей:** две проверки кеша могут одновременно увидеть отсутствие записи. Нужна атомарная регистрация операции и согласование с её эффектом. Redis-lock с истекающим lease сам по себе не делает SQL-запись и внешний платёж одной транзакцией.
 
 ---
 
 ## См. также
 
 - [01-rest-design.md](01-rest-design.md) — принципы REST, URL дизайн, HTTP методы
-- [08-comparison.md](08-comparison.md) — REST vs GraphQL по over/under-fetching
+- [06-comparison.md](06-comparison.md) — REST vs GraphQL по over/under-fetching
+
+## Реализация
+
+[Примеры на C#/.NET](../../languages/csharp-dotnet/api/01-rest-patterns.md).
+
+---
+
+← [REST: дизайн ресурсов и ограничения](01-rest-design.md) · [Оглавление раздела](README.md) · [gRPC: Protocol Buffers](03-grpc-protobuf.md) →

@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [CLR Fundamentals](README.md) → Finalization и IDisposable
+
 # Finalization и IDisposable
 
 > GC управляет памятью, но не умеет закрывать файлы и соединения — для этого нужен явный Dispose.
 
+Версионная рамка примеров: C# 12/.NET 8. Более новые возможности отмечены отдельно. Схемы памяти и IL — объясняющие модели, а не переносимый бинарный контракт; независимые фрагменты с опущенными типами не являются одной программой.
+
 ## Содержание
+
 - [Зачем нужен Dispose](#зачем-нужен-dispose)
 - [using statement и declaration](#using-statement-и-declaration)
 - [Полный Dispose-паттерн](#полный-dispose-паттерн)
@@ -11,8 +16,6 @@
 - [SafeHandle](#safehandle)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Зачем нужен Dispose
 
@@ -71,7 +74,7 @@ void Process()
 }
 ```
 
-**`using` применим к любому типу с методом `Dispose()`** — не обязательно реализующему `IDisposable` (duck typing для using в C# 8+).
+**Обычный using** требует подходящий IDisposable; отдельное pattern-based исключение предусмотрено для ref struct с доступным Dispose. Наличие одноимённого метода у произвольного class недостаточно. Await using использует правила асинхронного dispose pattern.
 
 ---
 
@@ -252,11 +255,7 @@ public class AsyncResource : IAsyncDisposable, IDisposable
 
 `SafeHandle` — лучшая альтернатива голому `IntPtr` с финализатором. Наследуется от `CriticalFinalizerObject`.
 
-**Гарантии SafeHandle:**
-1. Финализатор вызывается **обязательно** (даже при `ThreadAbortException`, stack overflow recovery)
-2. Финализатор выполняется **после** обычных финализаторов
-3. Нет двойного закрытия — reference counting
-4. Атомарное присвоение: handle не «утечёт» между P/Invoke и присвоением переменной
+**Что даёт SafeHandle:** управление владением native handle, защиту от преждевременного освобождения при поддерживаемом interop и единый путь ReleaseHandle. Это не гарантия финализации при аварийном завершении, FailFast или убийстве процесса; освобождение критичных ресурсов не откладывают намеренно до GC.
 
 ```csharp
 // Кастомный SafeHandle:
@@ -374,4 +373,8 @@ finally
 ## См. также
 
 - [07-gc.md](07-gc.md) — как работает finalization queue, GC поколения
-- [05-struct-class-record.md](05-struct-class-record.md) — struct не нуждается в Dispose
+- [05-struct-class-record.md](05-struct-class-record.md) — value type также может владеть disposable ресурсом
+
+---
+
+← [Garbage Collector](07-gc.md) · [Оглавление раздела](README.md) · [Interfaces](09-interfaces.md) →

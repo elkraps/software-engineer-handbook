@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [CLR Fundamentals](README.md) → struct, class, record
+
 # struct, class, record
 
 > Три способа определить тип данных в C# — выбор влияет на память, семантику копирования и производительность.
 
+Версионная рамка примеров: C# 12/.NET 8. Более новые возможности отмечены отдельно. Схемы памяти и IL — объясняющие модели, а не переносимый бинарный контракт; независимые фрагменты с опущенными типами не являются одной программой.
+
 ## Содержание
+
 - [struct vs class: ключевые отличия](#struct-vs-class-ключевые-отличия)
 - [Семантика копирования в деталях](#семантика-копирования-в-деталях)
 - [readonly struct](#readonly-struct)
@@ -13,8 +18,6 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## struct vs class: ключевые отличия
 
 | Аспект | struct | class |
@@ -24,10 +27,10 @@
 | Копирование | Полная копия всех полей | Копия ссылки |
 | Default value | Все поля = zero/null/false | null |
 | Наследование | Нет (implicitly sealed) | Да |
-| Конструктор по умолчанию | Есть (zeroing) | Генерируется компилятором |
+| Конструктор по умолчанию | default(T) обнуляет; new T() может вызвать явно объявленный parameterless constructor | Генерируется компилятором |
 | null | Нет (если не Nullable\<T\>) | Да |
 | Object header overhead | 0 байт | 16 байт (Sync Block + MT*) |
-| Equality по умолчанию | По полям (через Reflection!) | По ссылке (ReferenceEquals) |
+| Equality по умолчанию | По значению; механизм сравнения зависит от типа/runtime | По ссылке (ReferenceEquals) |
 | GC | Нет (если на стеке) | Да |
 
 ```csharp
@@ -151,9 +154,9 @@ void Process(in ImmutablePoint p) // нет defensive copy — компилят�
 **Ограничения ref struct:**
 - Нельзя боксировать (нет `object box = refStruct`)
 - Нельзя использовать как поле `class`
-- Нельзя использовать в `async` методах (state machine живёт на heap)
+- В C# 12 локальные ref struct запрещены в async; C# 13 ослабляет ограничение, но не разрешает сохранять их через await.
 - Нельзя использовать в замыканиях/лямбдах
-- Нельзя реализовывать интерфейсы (кроме `IDisposable`)
+- В C# 12 нельзя реализовывать интерфейсы; Dispose pattern допустим без реализации IDisposable. С C# 13 интерфейсы разрешены с ref-safety ограничениями.
 
 **Главный пример — `Span<T>` и `ReadOnlySpan<T>`:**
 
@@ -284,8 +287,8 @@ public readonly record struct ImmutablePoint(double X, double Y);
 
 | | record class | record struct |
 |---|---|---|
-| Тип | Reference (heap) | Value (stack) |
-| Мутабельность | Immutable (init) по умолчанию | Mutable по умолчанию |
+| Тип | Reference (heap) | Value (физическое размещение зависит от использования) |
+| Мутабельность | Positional properties обычно init-only; глубокая неизменяемость не гарантирована | Mutable по умолчанию |
 | Наследование | Да | Нет |
 | null | Да | Нет |
 | Overhead | 16 байт header | 0 байт |
@@ -374,3 +377,7 @@ Console.WriteLine(c1.Items.Count); // 4 — оба изменились!
 - [02-value-reference-types.md](02-value-reference-types.md) — фундаментальная разница value/reference
 - [06-boxing.md](06-boxing.md) — как struct попадает на heap через boxing
 - [04-stack-heap.md](04-stack-heap.md) — где физически размещаются struct и class
+
+---
+
+← [Stack и Heap](04-stack-heap.md) · [Оглавление раздела](README.md) · [Boxing и Unboxing](06-boxing.md) →

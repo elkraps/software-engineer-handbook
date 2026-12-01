@@ -1,16 +1,20 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [TPL & Parallel](README.md) → Практические паттерны параллелизма
+
 # Практические паттерны параллелизма
 
 > Producer/Consumer с backpressure, MapReduce, многостадийный pipeline — готовые решения для реальных задач.
 
-## Содержание
-- [Producer/Consumer с throttling](#producerconsumer)
-- [MapReduce через PLINQ](#mapreduce)
-- [Pipeline через Channels](#pipeline)
-- [Batch + Parallel](#batch--parallel)
-- [Шпаргалка: выбор инструмента](#шпаргалка)
-- [См. также](#см-также)
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
 
----
+## Содержание
+
+- [Producer/Consumer](#producerconsumer)
+- [MapReduce](#mapreduce)
+- [Pipeline](#pipeline)
+- [Batch + Parallel](#batch--parallel)
+- [Завершение pipeline при отказе](#завершение-pipeline-при-отказе)
+- [Шпаргалка](#шпаргалка)
+- [См. также](#см-также)
 
 ## Producer/Consumer
 
@@ -356,7 +360,7 @@ await ProcessBatched(
     cancellationToken);
 ```
 
-**Throttling — ограничение скорости запросов к внешнему API:**
+**Throttling здесь ограничивает число незавершённых запросов, а не запросов в секунду:**
 
 ```csharp
 /// <summary>
@@ -423,6 +427,12 @@ var enriched = await executor.Execute(
 
 ---
 
+## Завершение pipeline при отказе
+
+ChannelPipeline выше демонстрирует happy path и намеренно неполон для ошибок: Complete в finally без exception скрывает причину от читателя, а ошибка downstream не прерывает ожидающего producer. Для рабочего конвейера нужны linked cancellation для всех стадий, TryComplete(error), наблюдение каждого task и остановка остальных при первом отказе. Внешние записи до ошибки не откатываются автоматически — повтор требует идемпотентности.
+
+BoundedProcessor также требует координатора: producer завершает writer при успехе и ошибке, consumer failure отменяет producer, обе задачи наблюдаются. Пример нельзя использовать как fire-and-forget очередь. Это ограничения сохранённых исходных фрагментов, а не заявленная гарантия отказоустойчивости.
+
 ## Шпаргалка
 
 | Задача | Инструмент |
@@ -444,3 +454,7 @@ var enriched = await executor.Execute(
 - [05-dataflow.md](05-dataflow.md) — TPL Dataflow как альтернатива Channel pipeline для сложных графов
 - [03-parallel.md](03-parallel.md) — Parallel.ForEachAsync детально
 - [07-problems.md](07-problems.md) — thread starvation при смешивании sync/async
+
+---
+
+← [Проблемы параллелизма](07-problems.md) · [Оглавление раздела](README.md)

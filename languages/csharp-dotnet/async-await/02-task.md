@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Async/Await в .NET](README.md) → Task и Task\<T\>
+
 # Task и Task\<T\>
 
-> Task — это не поток и не промис. Это объект-состояние, описывающий «работу, которая когда-то завершится».
+> Task — это не поток; он может представлять обещание результата либо запланированную работу. Это объект-состояние, описывающий «работу, которая когда-то завершится».
+
+Версионная рамка: C#12/.NET8. Внутренние поля и compiler lowering ниже — учебные схемы, а не буквальная реализация BCL или переносимый allocation-контракт. Примеры с опущенными типами самостоятельны.
 
 ## Содержание
+
 - [Два способа создания Task](#два-способа-создания-task)
 - [Состояния Task](#состояния-task)
 - [Task vs Thread](#task-vs-thread)
@@ -12,8 +17,6 @@
 - [Исключения: await vs .Result](#исключения-await-vs-result)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Два способа создания Task
 
@@ -117,7 +120,7 @@ class Task<TResult>
 - **Исключение** — оборачивается в `ExceptionDispatchInfo`, чтобы сохранить оригинальный стек-трейс.
 - **Continuation'ы** — связный список `TaskContinuation`-объектов.
 
-Когда Task завершается (`TrySetResult` / `TrySetException`), он обходит список continuation'ов и ставит каждый в очередь на выполнение (через SyncContext или ThreadPool).
+Когда Task завершается (`TrySetResult` / `TrySetException`), его продолжения могут планироваться через scheduler/context либо выполняться инлайново, в зависимости от их настроек.
 
 ---
 
@@ -144,11 +147,11 @@ await Task.WhenAll(a, b);
 Рантайм кеширует часто используемые Task'и — они не аллоцируют новый объект:
 
 ```csharp
-Task.CompletedTask           // singleton, статус RanToCompletion
+Task.CompletedTask           // Completed successfully; repeated access need not return the same instance.
 Task.FromResult(true)        // кешируется
 Task.FromResult(false)       // кешируется
 Task.FromResult(0)           // кешируется
-// Для int: кешируются значения от -1 до 9 включительно
+// The exact cache range is an implementation detail, not an API contract.
 
 // Пример: этот метод не аллоцирует новый Task!
 async Task<bool> IsEnabled() => true;
@@ -160,13 +163,13 @@ async Task<bool> IsEnabled() => true;
 ## Исключения: await vs .Result
 
 При `await` исключение пробрасывается через `ExceptionDispatchInfo.Throw()`:
-- Бросается **оригинальное** исключение (не `AggregateException`)
+- Для faulted Task await извлекает одно исключение; оно само может быть AggregateException, если именно его сохранил producer
 - Сохраняется оригинальный стек-трейс
 - К нему дописывается async-цепочка (`--- End of stack trace from previous location ---`)
 
 При `.Result` / `.Wait()`:
 - Исключение оборачивается в `AggregateException`
-- Оригинальный стек-трейс перезаписывается
+- InnerException сохраняет сведения об исходном исключении; внешняя AggregateException имеет свой stack trace.
 
 ```csharp
 // await — понятная диагностика:
@@ -201,3 +204,7 @@ async Task<bool> IsEnabled() => true;
 - [01-threadpool.md](01-threadpool.md) — ThreadPool, на котором выполняются continuation'ы
 - [03-state-machine.md](03-state-machine.md) — как async-метод создаёт и управляет Task через builder
 - [07-valuetask.md](07-valuetask.md) — ValueTask как способ избежать аллокации Task
+
+---
+
+← [ThreadPool](01-threadpool.md) · [Оглавление раздела](README.md) · [State Machine: как компилятор трансформирует async/await](03-state-machine.md) →

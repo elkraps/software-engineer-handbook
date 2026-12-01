@@ -1,18 +1,21 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Примитивы синхронизации](README.md) → Async-совместимая синхронизация
+
 # Async-совместимая синхронизация
 
 > lock нельзя использовать с await — это ограничение компилятора. SemaphoreSlim(1,1) — правильная замена. AsyncLocal\<T\> — для ambient state через await.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [Почему lock нельзя с await](#почему-lock-нельзя-с-await)
 - [SemaphoreSlim.WaitAsync](#semaphoreslimwaitasync)
 - [Паттерн AsyncLock](#паттерн-asynclock)
 - [Nito.AsyncEx](#nitoasyncex)
 - [AsyncLocal\<T\> vs ThreadLocal\<T\>](#asynclocalt-vs-threadlocalt)
-- [Channel\<T\> как примитив координации](#channelt)
+- [Channel\<T\>](#channelt)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Почему lock нельзя с await
 
@@ -40,13 +43,13 @@ graph TD
     style REENTER fill:#f66,stroke:#333
 ```
 
-Даже если continuation вернётся на тот же поток, во время `await` поток **отпущен в пул** и может выполнять другую задачу. Та задача может попытаться захватить этот же `lock` — deadlock: поток ждёт lock, который он же «держит».
+Monitor привязан к потоку, а не async-операции: continuation может продолжиться на другом потоке и не имеет права освобождать чужой Monitor. При этом повторный вход того же потока разрешён, что разрушает ожидаемое разделение async-операций. Поэтому C# запрещает await в lock; для async-границы используют SemaphoreSlim.WaitAsync с finally/Release.
 
 ---
 
 ## SemaphoreSlim.WaitAsync
 
-`SemaphoreSlim` — единственный примитив синхронизации в BCL с **async API**. Это краеугольный камень async-синхронизации.
+SemaphoreSlim предоставляет async ожидание слота; это не единственный async-совместимый механизм BCL (например, есть Channels). Это краеугольный камень async-синхронизации.
 
 **Как WaitAsync работает изнутри:**
 
@@ -155,7 +158,7 @@ async Task UpdateAsync(CancellationToken ct)
 Библиотека от Stephen Cleary — набор async-совместимых примитивов, отсутствующих в BCL.
 
 ```csharp
-// AsyncLock — mutex с поддержкой reentrancy
+// AsyncLock usage; do not assume reentrancy. Check the selected library version.
 private readonly AsyncLock _mutex = new();
 
 async Task Example(CancellationToken ct)
@@ -208,7 +211,7 @@ async Task WriteAsync(CancellationToken ct)
 **Когда использовать Nito.AsyncEx:**
 - Нужен async ManualResetEvent / AutoResetEvent — в BCL их нет
 - Нужен async ReaderWriterLock — `ReaderWriterLockSlim` не имеет async API
-- Нужен AsyncLock с reentrancy — `SemaphoreSlim(1,1)` не поддерживает
+- Нужен библиотечный async mutex; рекурсивность нельзя предполагать, она проверяется отдельно по документации версии
 
 ---
 
@@ -239,7 +242,7 @@ async Task CompareAsync()
 }
 ```
 
-**Copy-on-write семантика AsyncLocal:** `ExecutionContext` копируется при каждом `await`. Изменение в child-контексте **не видно** в parent-контексте:
+**Copy-on-write семантика AsyncLocal:** Flow контекста не означает глубокую копию всех значений при каждом await. Присваивание нового AsyncLocal.Value в child отличается от мутации общего ссылочного значения:
 
 ```csharp
 private static readonly AsyncLocal<int> _depth = new();
@@ -264,7 +267,7 @@ async Task Inner()
 | Через await | Теряется | Сохраняется |
 | Применение | Per-thread буферы, кеш | Correlation ID, user context |
 | Copy-on-write | Нет | Да (child не влияет на parent) |
-| Производительность | ~1 нс | ~10-20 нс |
+| Производительность | измеряемый overhead | измеряемый overhead |
 
 ---
 
@@ -359,3 +362,7 @@ Console.WriteLine(local.Value); // 1 (не 42!)
 - [03-rw-sem-event.md](03-rw-sem-event.md) — SemaphoreSlim sync API
 - [08-problems.md](08-problems.md) — async deadlock через .Result/.Wait()
 - [05-interlocked-volatile.md](05-interlocked-volatile.md) — атомарные операции без блокировок
+
+---
+
+← [Interlocked, volatile и lock-free алгоритмы](05-interlocked-volatile.md) · [Оглавление раздела](README.md) · [Concurrent коллекции](07-concurrent-collections.md) →

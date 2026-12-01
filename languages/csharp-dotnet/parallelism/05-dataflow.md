@@ -1,23 +1,27 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [TPL & Parallel](README.md) → TPL Dataflow
+
 # TPL Dataflow
 
 > Библиотека для построения конвейеров обработки данных. Каждый блок — отдельный actor с очередью, параллелизмом и backpressure.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [Что такое Dataflow](#что-такое-dataflow)
 - [Основные блоки](#основные-блоки)
-- [Linking blocks и PropagateCompletion](#linking-blocks)
-- [BoundedCapacity — backpressure](#boundedcapacity)
-- [Маршрутизация через предикаты](#маршрутизация)
+- [Linking blocks](#linking-blocks)
+- [BoundedCapacity](#boundedcapacity)
+- [Маршрутизация](#маршрутизация)
 - [Pipeline паттерн](#pipeline-паттерн)
 - [Dataflow vs Channels vs Parallel.*](#dataflow-vs-channels-vs-parallel)
+- [Ошибка и backpressure](#ошибка-и-backpressure)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Что такое Dataflow
 
-`System.Threading.Tasks.Dataflow` (NuGet: `System.Threading.Tasks.Dataflow`) — набор **блоков**, каждый из которых:
+`System.Threading.Tasks.Dataflow` (namespace System.Threading.Tasks.Dataflow; наличие assembly/package проверяют по target framework) — набор **блоков**, каждый из которых:
 - Имеет входную и/или выходную очередь
 - Обрабатывает сообщения конкурентно (настраиваемый `MaxDegreeOfParallelism`)
 - Поддерживает backpressure через `BoundedCapacity`
@@ -135,7 +139,7 @@ downloader.Complete();       // сигнал: данных больше не б�
 await saver.Completion;      // ждём завершения всего конвейера
 ```
 
-**`PropagateCompletion = true`** — обязателен для цепочек. Без него каждый блок нужно завершать вручную.
+**PropagateCompletion=true** — один из способов передать завершение вперёд; не обязателен при явном координаторе. Без него каждый блок нужно завершать вручную.
 
 ---
 
@@ -280,6 +284,12 @@ graph LR
 
 ---
 
+## Ошибка и backpressure
+
+SendAsync возвращает bool: false означает, что сообщение не принято. PropagateCompletion распространяется от source к target, но ошибка конечного блока не отменяет всех upstream producers автоматически. Координатор должен наблюдать ошибки каждой стадии, отменить оставшиеся операции общим токеном и дождаться их завершения. Иначе producer может навсегда ждать заполненный bounded буфер.
+
+Приведённые графы показывают маршрутизацию и backpressure, но не являются готовой политикой восстановления. Для fan-in нельзя бездумно завершать общий target при завершении первого из нескольких sources.
+
 ## Подводные камни
 
 **Не вызвал `Complete()`** — конвейер никогда не завершится, `await block.Completion` будет ждать вечно.
@@ -296,3 +306,7 @@ graph LR
 
 - [03-parallel.md](03-parallel.md) — Parallel.ForEach как более простая альтернатива
 - [08-patterns.md](08-patterns.md) — Pipeline через Channels (более лёгковесный подход)
+
+---
+
+← [PLINQ (Parallel LINQ)](04-plinq.md) · [Оглавление раздела](README.md) · [Partitioning и Work Stealing](06-partitioning.md) →

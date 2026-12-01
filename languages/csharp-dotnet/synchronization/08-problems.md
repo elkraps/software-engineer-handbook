@@ -1,16 +1,19 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Примитивы синхронизации](README.md) → Типичные проблемы синхронизации
+
 # Типичные проблемы синхронизации
 
 > Deadlock, lock convoy, async deadlock и over-synchronization — четыре класса ошибок, которые уничтожают производительность или вешают приложение.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [Deadlock](#deadlock)
 - [Priority Inversion](#priority-inversion)
 - [Lock Convoy](#lock-convoy)
 - [Async Deadlock](#async-deadlock)
 - [Over-synchronization](#over-synchronization)
 - [См. также](#см-также)
-
----
 
 ## Deadlock
 
@@ -130,13 +133,13 @@ void Transfer(Account from, Account to, decimal amount)
 ```
 1. Поток A держит lock. Потоки B, C, D ждут.
 2. A отпускает → ОС будит B (FIFO-like).
-3. B на другом ядре — context switch + cache miss (~1-2 мкс).
+3. B на другом ядре — context switch + cache miss (измеряемый overhead).
    Пока B просыпается, lock ПРОСТАИВАЕТ.
 4. B захватывает. A снова хочет lock? — A может обогнать D (который уже долго ждёт).
 5. Цикл повторяется → "convoy" → throughput деградирует.
 ```
 
-**Причина:** ОС не имеет понятия, что критическая секция короткая. Она честно делает context switch, тратя ~1-2 мкс, тогда как сама секция занимала 100 нс.
+**Причина:** ОС не имеет понятия, что критическая секция короткая. Она честно делает context switch, тратя измеряемый overhead, тогда как сама секция занимала 100 нс.
 
 ```csharp
 // ПЛОХО: lock convoy — длинная секция блокирует всех
@@ -202,7 +205,7 @@ sequenceDiagram
     Note over UI,SC: DEADLOCK — both waiting for each other
 ```
 
-**В ASP.NET Core эта проблема не существует** — `SynchronizationContext` отсутствует, continuation идёт на любой поток пула.
+**Обычный UI-context сценарий не типичен для ASP.NET Core, но deadlock на ресурсах и starvation возможны** — `SynchronizationContext` отсутствует, continuation идёт на любой поток пула.
 
 **Три решения:**
 
@@ -334,3 +337,7 @@ void Add(string key, int value)
 - [02-lock-monitor.md](02-lock-monitor.md) — lock / Monitor: правильное использование
 - [06-async-sync.md](06-async-sync.md) — async deadlock и SemaphoreSlim.WaitAsync
 - [07-concurrent-collections.md](07-concurrent-collections.md) — lock-free коллекции как способ избежать over-synchronization
+
+---
+
+← [Concurrent коллекции](07-concurrent-collections.md) · [Оглавление раздела](README.md)

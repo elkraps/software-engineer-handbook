@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [EF Core + LINQ: доступ к данным в .NET](README.md) → Dapper: micro-ORM и комбинирование с EF Core
+
 # Dapper: micro-ORM и комбинирование с EF Core
 
 > Dapper — тонкая обёртка над ADO.NET от команды Stack Overflow. Нет Change Tracker, нет LINQ-трансляции. Ты пишешь SQL сам, Dapper маппит результат в объекты. Лучший инструмент для сложных запросов и аналитики.
 
+Рамка примеров: EF Core8/.NET8; Npgsql8 и PostgreSQL16 там, где используется UseNpgsql. SQL и планы зависят от provider. Блоки с опущенной моделью/регистрациями самостоятельным приложением не являются.
+
 ## Содержание
+
 - [Что такое Dapper](#что-такое-dapper)
 - [Query и QueryFirst](#query-и-queryfirst)
 - [Execute: INSERT, UPDATE, DELETE](#execute-insert-update-delete)
@@ -14,9 +19,8 @@
 - [Сравнительная таблица](#сравнительная-таблица)
 - [Паттерн: EF Core + Dapper в одном репозитории](#паттерн-ef-core--dapper-в-одном-репозитории)
 - [Подводные камни](#подводные-камни)
+- [Границы Dapper и provider](#границы-dapper-и-provider)
 - [См. также](#см-также)
-
----
 
 ## Что такое Dapper
 
@@ -32,7 +36,7 @@ using var connection = new NpgsqlConnection(connectionString);
 // или можно открыть явно: await connection.OpenAsync()
 ```
 
-**Маппинг по соглашению:** имя колонки SQL → имя свойства C# (case-insensitive). Если не совпадает — используй `AS` в SQL или кастомный `ColumnAttribute`.
+**Маппинг по соглашению:** имя колонки SQL → имя свойства C# (case-insensitive). Если не совпадает — используй `AS` в SQL или явный custom type map; один ColumnAttribute по умолчанию Dapper не настраивает.
 
 ---
 
@@ -255,7 +259,7 @@ var topOrders = await connection.QueryAsync<OrderDto>(sql, new { Status = 1 });
 // EF Core может не суметь транслировать ROW_NUMBER() с PARTITION BY в LINQ
 ```
 
-**2. Максимальная производительность** — Dapper на 10–30% быстрее EF Core для SELECT из-за отсутствия Change Tracker, snapshot и Expression Tree трансляции.
+**2. Контроль SQL и затрат ORM** — Dapper не имеет EF tracker/query translator. Выигрыш зависит от запроса, сети, provider и настроек EF; универсальных 10–30% нет.
 
 **3. Аналитические запросы с GROUP BY, HAVING, подзапросами:**
 
@@ -317,14 +321,14 @@ await writer.CompleteAsync();
 | SQL-генерация | Автоматическая из LINQ | Ручная |
 | Change Tracking | Да | Нет |
 | Миграции | Да | Нет |
-| Производительность (чтение) | Хорошая | Отличная (+10–30%) |
+| Производительность (чтение) | Хорошая | Зависит от SQL/workload |
 | Сложные запросы | Ограниченно | Любой SQL |
 | Типобезопасность | Compile-time (LINQ) | Runtime (строки SQL) |
 | Unit of Work | Встроенный | Нужна ручная реализация |
 | Lazy Loading | Да | Нет |
 | Bulk-операции | EF Core 7+ (ExecuteUpdate) | Нативная поддержка |
 | Кривая обучения | Высокая | Низкая |
-| Размер пакета | ~5 MB | ~300 KB |
+| Размер пакета | Зависит от версии и зависимостей | Зависит от версии и зависимостей |
 | Тестируемость | InMemory/SQLite провайдеры | Нужна реальная БД |
 
 ---
@@ -467,7 +471,15 @@ catch
 
 ---
 
+## Границы Dapper и provider
+
+Execute с коллекцией параметров — повторные выполнения команды, не bulk COPY. PostgreSQL COPY предоставляет Npgsql, SQL Server bulk API — SqlClient. Общая транзакция с EF требует того же connection и DbTransaction; само соседство вызовов атомарности не создаёт. Для async cancellation передают CommandDefinition с cancellationToken. Stored procedures и SQL-диалекты проверяют для конкретного provider/version; SQLite-тест не доказывает совместимость PostgreSQL SQL.
+
 ## См. также
 
 - [02-efcore-architecture.md](02-efcore-architecture.md) — SaveChanges, Change Tracker, Unit of Work
 - [05-n-plus-one.md](05-n-plus-one.md) — ручная batch-загрузка как альтернатива Include
+
+---
+
+← [Fluent API vs Data Annotations: конфигурация EF Core](07-configuration.md) · [Оглавление раздела](README.md) · [Уровни изоляции транзакций: практика C#/.NET](09-transaction-isolation.md) →

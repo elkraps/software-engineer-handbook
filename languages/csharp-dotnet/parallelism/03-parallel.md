@@ -1,11 +1,16 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [TPL & Parallel](README.md) → Parallel.*
+
 # Parallel.*
 
 > Высокоуровневый API для CPU-bound параллелизма. Не создаёт Task на каждую итерацию — использует partitioning.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [Parallel.For и Parallel.ForEach](#parallelfor-и-parallelforeach)
 - [Thread-local state](#thread-local-state)
-- [Обработка ошибок и досрочная остановка](#обработка-ошибок)
+- [Обработка ошибок](#обработка-ошибок)
 - [ParallelOptions](#paralleloptions)
 - [Parallel.ForEachAsync](#parallelforeachasync)
 - [Parallel.Invoke](#parallelinvoke)
@@ -13,8 +18,6 @@
 - [Когда Parallel.* вреден](#когда-parallel-вреден)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Parallel.For и Parallel.ForEach
 
@@ -342,7 +345,7 @@ var results = items.AsParallel().Select(Compute).ToList();
 
 **Parallel.For c `i++` на общем счётчике** — race condition. Используй `Interlocked.Increment` или thread-local state.
 
-**`AggregateException` при отмене** — при передаче `CancellationToken` и отмене бросается `OperationCanceledException`, обёрнутый в `AggregateException`. Ловить нужно `OperationCanceledException`.
+**Отмена:** при отмене тем же токеном из ParallelOptions ожидается OperationCanceledException напрямую. Для чужого токена или других ошибок возможна AggregateException; не смешивай эти случаи.
 
 **`state.Stop()` не гарантирует остановку** — текущие итерации завершатся. Новые итерации с меньшим индексом могут успеть начаться до получения сигнала.
 
@@ -354,3 +357,7 @@ var results = items.AsParallel().Select(Compute).ToList();
 - [04-plinq.md](04-plinq.md) — PLINQ как альтернатива для запросов
 - [06-partitioning.md](06-partitioning.md) — Partitioner\<T\> детально
 - [07-problems.md](07-problems.md) — false sharing, starvation, overhead
+
+---
+
+← [Task.Run и управление Task'ами](02-task-run.md) · [Оглавление раздела](README.md) · [PLINQ (Parallel LINQ)](04-plinq.md) →

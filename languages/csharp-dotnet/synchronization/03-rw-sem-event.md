@@ -1,15 +1,18 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Примитивы синхронизации](README.md) → ReaderWriterLockSlim, SemaphoreSlim, ManualResetEventSlim
+
 # ReaderWriterLockSlim, SemaphoreSlim, ManualResetEventSlim
 
 > User-mode примитивы для специализированных сценариев: read-heavy нагрузки, throttling и сигнализация между потоками.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [ReaderWriterLockSlim](#readerwriterlockslim)
 - [SemaphoreSlim](#semaphoreslim)
 - [ManualResetEventSlim и AutoResetEvent](#manualreseteventslim-и-autoresetevent)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## ReaderWriterLockSlim
 
@@ -79,7 +82,7 @@ string GetOrCreate(string key, Func<string> factory)
 }
 ```
 
-**Когда использовать:** соотношение чтений к записям **минимум 10:1**. При меньшем соотношении overhead `ReaderWriterLockSlim` (отслеживание потоков, три очереди) превышает выгоду от параллельного чтения — обычный `lock` будет быстрее.
+**Когда использовать:** измерения показывают выигрыш от нескольких одновременных чтений. Универсального порога read/write нет; сравнивают стоимость секций, contention и требования к записи.
 
 **Writer starvation:** если читатели приходят непрерывно, писатель может ждать очень долго. `ReaderWriterLockSlim` смягчает это: когда есть ожидающий писатель, новые читатели блокируются.
 
@@ -133,7 +136,7 @@ async Task<string> Fetch(string url, CancellationToken ct)
 **Ключевые характеристики:**
 
 - **Не привязан к потоку** — `Release()` может вызвать любой поток, не обязательно тот, кто вызвал `Wait()`. Это отличает от `Monitor` (owner-based).
-- **Async API** — единственный примитив синхронизации в BCL с `WaitAsync()`.
+- **Async API** — WaitAsync позволяет ждать слот без блокирования ожидающего потока.
 - **CancellationToken** — `WaitAsync(CancellationToken)` для отмены ожидания.
 - **Async mutex** — `SemaphoreSlim(1, 1)` — аналог `lock` для async-кода.
 
@@ -199,10 +202,10 @@ void EnqueueWork()
 graph LR
     subgraph "User-mode (нет kernel syscall)"
         MRES["ManualResetEventSlim\nSpinWait + Monitor.Wait\n~нс без contention"]
-        SS["SemaphoreSlim\nCAS + SpinWait + kernel fallback\n~20-50 нс"]
+        SS["SemaphoreSlim\nCAS + SpinWait + kernel fallback\nизмеряемый overhead"]
     end
 
-    subgraph "Kernel-mode (~1-2 мкс)"
+    subgraph "Kernel-mode (измеряемый overhead)"
         ARE["AutoResetEvent\nkernel event\nтурникет"]
         MRE["ManualResetEvent\nkernel event\nворота"]
     end
@@ -213,9 +216,9 @@ graph LR
 | Mode | User-mode (с fallback) | Kernel-mode |
 | Set() будит | Всех ожидающих | Одного ожидающего |
 | После Set() | Остаётся signaled | Авто-reset в unsignaled |
-| Overhead | ~нс без contention | ~1-2 мкс (syscall) |
+| Overhead | ~нс без contention | измеряемый overhead (syscall) |
 | Аналогия | Открытые ворота | Турникет |
-| Cross-process | Нет | Да (через имя) |
+| Cross-process | Нет | AutoResetEvent — локальный; named EventWaitHandle на поддерживаемой ОС |
 
 ---
 
@@ -255,3 +258,7 @@ sem.Release(4); // SemaphoreFullException — превышает maxCount!
 - [04-kernel-mode.md](04-kernel-mode.md) — Mutex, Semaphore, EventWaitHandle: когда нужен kernel-mode
 - [06-async-sync.md](06-async-sync.md) — SemaphoreSlim.WaitAsync как основа async-совместимой синхронизации
 - [08-problems.md](08-problems.md) — lock convoy и writer starvation
+
+---
+
+← [lock / Monitor, SpinLock, SpinWait](02-lock-monitor.md) · [Оглавление раздела](README.md) · [Kernel-mode примитивы](04-kernel-mode.md) →

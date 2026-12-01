@@ -1,18 +1,21 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Async/Await в .NET](README.md) → Антипаттерны async/await
+
 # Антипаттерны async/await
 
 > Большинство async-багов — не баги компилятора. Это баги понимания модели выполнения.
 
+Версионная рамка: C#12/.NET8. Внутренние поля и compiler lowering ниже — учебные схемы, а не буквальная реализация BCL или переносимый allocation-контракт. Примеры с опущенными типами самостоятельны.
+
 ## Содержание
+
 - [async void](#async-void)
-- [Deadlock: .Result/.Wait() с SynchronizationContext](#deadlock)
-- [Fire-and-forget без обработки ошибок](#fire-and-forget)
+- [Deadlock](#deadlock)
+- [Fire-and-forget](#fire-and-forget)
 - [Async over sync](#async-over-sync)
 - [Sync over async](#sync-over-async)
 - [Не ждать Task'и в цикле](#не-ждать-taskи-в-цикле)
-- [Передача CancellationToken только в начало стека](#cancellationtoken-только-в-начало)
+- [CancellationToken только в начало стека](#cancellationtoken-только-в-начало-стека)
 - [Подводные камни](#подводные-камни)
-
----
 
 ## async void
 
@@ -78,7 +81,7 @@ public async void OnClick(object sender, EventArgs e)
 
 ## Deadlock
 
-**Условие:** `SynchronizationContext` != null + `.Result`/`.Wait()`.
+**Сценарий:** caller блокирует контекст, а незавершённая операция требует продолжения на нём. Наличие любого ненулевого context само по себе не доказывает deadlock.
 
 Механизм подробно разобран в [06-synchronization-context.md](06-synchronization-context.md#deadlock).
 
@@ -188,7 +191,7 @@ public Task<int> CalculateAsync(int x)
     => Task.Run(() => Calculate(x));
 ```
 
-**Почему плохо:** библиотека не знает контекст вызова. В ASP.NET это **хуже** синхронного вызова — занимает два потока: текущий ждёт (await), второй считает. Вызывающий код думает, что это I/O-bound операция.
+**Почему плохо:** библиотека не знает контекст вызова. В ASP.NET это **хуже** синхронного вызова — добавляет планирование CPU-работы в тот же пул; ожидающий await не занимает поток, но сервер не получает дополнительную вычислительную мощность. Вызывающий код думает, что это I/O-bound операция.
 
 **Правило:** решение об использовании `Task.Run()` для CPU-bound работы принимает **application code**, не библиотека:
 
@@ -295,6 +298,10 @@ public async Task Handle(CancellationToken ct)
 
 **`ConfigureAwait(false)` не решает все проблемы.** Если хоть один `await` в цепочке не имеет `ConfigureAwait(false)` — SyncContext может быть захвачен там. Нельзя «защитить» только один уровень.
 
-**`_ = Task` вместо `await`** — иногда намеренно (fire-and-forget), иногда случайно (забыли `await`). Компилятор не предупреждает о пропущенном `await`. Включи `#pragma warning restore CS4014` в критичных местах.
+**`_ = Task` вместо `await`** — иногда намеренно (fire-and-forget), иногда случайно (забыли `await`). CS4014 предупреждает о некоторых неожидаемых вызовах; явное _ = обычно подавляет это предупреждение. Включай анализаторы и рассматривай жизненный цикл фоновой операции, а не только синтаксис присваивания.
 
 **`async Task Main()` в консольных приложениях** — начиная с C# 7.1 поддерживается. Если используешь старый паттерн `.GetAwaiter().GetResult()` в Main — убедись что нет SyncContext (в консоли его нет).
+
+---
+
+← [Продвинутые сценарии: WhenAll, WhenAny, IAsyncEnumerable, Channels, TaskCompletionSource](09-advanced.md) · [Оглавление раздела](README.md)

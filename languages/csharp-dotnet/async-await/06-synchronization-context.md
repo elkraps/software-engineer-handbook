@@ -1,21 +1,24 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Async/Await в .NET](README.md) → SynchronizationContext и ConfigureAwait
+
 # SynchronizationContext и ConfigureAwait
 
 > SynchronizationContext отвечает на вопрос «куда маршалить continuation после await». Отсюда — и deadlock'и, и `ConfigureAwait(false)`.
 
+Версионная рамка: C#12/.NET8. Внутренние поля и compiler lowering ниже — учебные схемы, а не буквальная реализация BCL или переносимый allocation-контракт. Примеры с опущенными типами самостоятельны.
+
 ## Содержание
+
 - [Зачем нужен SynchronizationContext](#зачем-нужен-synchronizationcontext)
 - [Контракт SynchronizationContext](#контракт-synchronizationcontext)
 - [Реализации в разных средах](#реализации-в-разных-средах)
 - [Механизм захвата контекста](#механизм-захвата-контекста)
-- [Deadlock через .Result/.Wait()](#deadlock)
+- [Deadlock](#deadlock)
 - [ConfigureAwait(false)](#configureawaitfalse)
-- [Что ConfigureAwait(false) НЕ делает](#что-configureawait-не-делает)
-- [ConfigureAwaitOptions в .NET 8+](#configureawaitoptions)
+- [Что ConfigureAwait НЕ делает](#что-configureawait-не-делает)
+- [ConfigureAwaitOptions](#configureawaitoptions)
 - [Правила применения](#правила-применения)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Зачем нужен SynchronizationContext
 
@@ -99,7 +102,7 @@ flowchart TD
 
 **Важный нюанс:** SyncContext захватывается **не всегда**. Только когда `IsCompleted == false` и начинается подписка continuation. Если Task уже завершён синхронно — SyncContext не участвует вообще.
 
-**`null` и «базовый SyncContext» — не одно и то же:** наличие даже базового SyncContext (не `null`) меняет поведение `await`. При `SyncContext == null` continuation может выполниться инлайново на потоке, завершившем Task. При `SyncContext != null` — continuation будет поставлен через `Post()`.
+**Не выводи поведение только из проверки context != null:** важны конкретная реализация контекста, scheduler и настройки await. Базовый контекст не следует описывать как обязательную UI-привязку.
 
 ---
 
@@ -142,14 +145,14 @@ public async Task<string> LoadAsync()
 }
 ```
 
-**Почему нет deadlock'а в ASP.NET Core:** `SyncContext == null` → continuation не привязан к конкретному потоку → выполнится на любом потоке пула. Но `.Result` всё равно опасен в ASP.NET Core — ведёт к [Thread Starvation](01-threadpool.md#thread-starvation).
+**Почему обычный UI-context deadlock не типичен для ASP.NET Core:** `SyncContext == null` → continuation не привязан к конкретному потоку → выполнится на любом потоке пула. Но `.Result` всё равно опасен в ASP.NET Core — ведёт к [Thread Starvation](01-threadpool.md#thread-starvation).
 
 **Почему deadlock intermittent:** если Task уже завершён к моменту вызова `.Result` — блокировки нет. В тестах работает (быстрая localhost-DB), в продакшне дедлочит (медленная remote-DB).
 
 **Решения (от лучшего к худшему):**
 1. `await` вместо `.Result` — всегда
 2. `ConfigureAwait(false)` внутри всех `await` вызываемого метода — хрупко
-3. `Task.Run(() => LoadAsync()).Result` — запускает на потоке пула где SyncContext=null, но блокирует два потока
+3. `Task.Run(() => LoadAsync()).Result` — запускает на потоке пула где SyncContext=null, но блокирует caller и добавляет работу в пул; количество одновременно занятых потоков зависит от операции
 4. `.GetAwaiter().GetResult()` — то же, что `.Result`, но без обёртки в `AggregateException`
 
 ---
@@ -198,11 +201,11 @@ public struct ConfiguredTaskAwaiter : ICriticalNotifyCompletion
 
 **1. Не гарантирует выполнение на другом потоке.** Если Task уже завершён синхронно — continuation выполнится на текущем потоке независимо от настройки.
 
-**2. Не переключает на ThreadPool принудительно.** Continuation выполнится на потоке, завершившем Task. Обычно это ThreadPool, но не гарантировано.
+**2. Не переключает на ThreadPool принудительно.** Continuation может выполниться инлайново или быть поставлен в очередь; конкретный поток не гарантирован. Обычно это ThreadPool, но не гарантировано.
 
 **3. Не «отменяет» SyncContext навсегда.** `ConfigureAwait(false)` действует только на **один конкретный `await`**. Следующий `await` без него снова захватит SyncContext (если он есть).
 
-**4. Не влияет на ExecutionContext.** `ExecutionContext` захватывается всегда. `ConfigureAwait(false)` отключает только маршалинг через SyncContext/TaskScheduler.
+**4. Не влияет на ExecutionContext.** ExecutionContext обычно переносится, если его flow отдельно не подавлен. `ConfigureAwait(false)` отключает только маршалинг через SyncContext/TaskScheduler.
 
 ---
 
@@ -234,7 +237,7 @@ await task.ConfigureAwait(
 
 ## Правила применения
 
-**Библиотечный код (NuGet, shared-lib)** → всегда `ConfigureAwait(false)`.  
+**Библиотечный код (NuGet, shared-lib)** → ConfigureAwait(false) уместен там, где библиотечный контракт не требует контекста вызывающего.<br>
 Библиотека не знает, в каком контексте будет вызвана. Если забыть — потребитель в WPF получит deadlock при `.Result`.
 
 **Application-level в ASP.NET Core** → `ConfigureAwait(false)` не нужен и не вредит. SyncContext и так `null`. Добавление — шум в коде без пользы.
@@ -261,3 +264,7 @@ var tcs = new TaskCompletionSource<int>(
 - [05-execution-flow.md](05-execution-flow.md) — как происходит маршалинг continuation
 - [10-antipatterns.md](10-antipatterns.md) — deadlock и sync-over-async в деталях
 - [01-threadpool.md](01-threadpool.md) — thread starvation при блокировании потоков
+
+---
+
+← [Пайплайн выполнения async-метода](05-execution-flow.md) · [Оглавление раздела](README.md) · [ValueTask](07-valuetask.md) →

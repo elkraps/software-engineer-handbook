@@ -1,18 +1,25 @@
+[Главная](../../README.md) → [Инженерные практики](../README.md) → [Тестирование](README.md) → Test Doubles
+
 # Test Doubles
 
 > Как изолировать зависимости и выбрать stub, fake, spy или mock.
 
 ## Содержание
 
-- [Test Doubles](#test-doubles)
-- [Mocking](#mocking)
-- [Fake vs Mock](#fake-vs-mock)
+- [Назначение двойников](#назначение-двойников)
+- [Test Doubles](#test-doubles-1)
+- [Один сценарий с разными двойниками](#один-сценарий-с-разными-двойниками)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
+- [Реализация](#реализация)
+
+## Назначение двойников
+
+Dummy заполняет неиспользуемый параметр. Stub возвращает заранее заданные ответы. Fake реализует упрощённое поведение, например хранилище в памяти. Spy записывает обращения для последующей проверки. Mock задаёт ожидания взаимодействий. Реальные быстрые и детерминированные зависимости обычно проще; двойник нужен на внешней, дорогой или недетерминированной границе. Проверяй взаимодействие только когда оно является частью контракта.
 
 ## Test Doubles
 
-Мартин Фаулер в 2006 году описал 5 видов двойников. Их часто путают — важно понимать разницу.
+Имена ниже описывают роль объекта в сценарии, а не обязательное имя класса или библиотеки. Один инструмент может и возвращать данные, и записывать взаимодействия.
 
 ```mermaid
 classDiagram
@@ -53,135 +60,36 @@ classDiagram
     TestDouble <|-- Mock
 ```
 
-#### Dummy
-
-```csharp
-// ILogger нужен конструктору, но в тесте не используется
-var logger = Substitute.For<ILogger<OrderService>>();
-var service = new OrderService(repository, logger); // logger — Dummy
-```
-
-#### Stub
-
-```csharp
-// Возвращает заготовленные данные — нас интересует результат, не факт вызова
-var repo = Substitute.For<IOrderRepository>();
-repo.Find(Arg.Any<Guid>()).Returns(new Order { Total = 100m });
-```
-
 #### Fake
 
-```csharp
-// Полноценная реализация in-memory — не мок, а настоящий код
-public class InMemoryOrderRepository : IOrderRepository
-{
-    private readonly Dictionary<Guid, Order> _store = new();
-
-    public Task Save(Order order)
-    {
-        _store[order.Id] = order;
-        return Task.CompletedTask;
-    }
-
-    public Task<Order?> Find(Guid id)
-        => Task.FromResult(_store.GetValueOrDefault(id));
-}
-```
-
-Fake — лучший выбор для сложной логики: нет хрупкости моков, поведение предсказуемо.
-
-#### Spy
-
-```csharp
-// Записываем вызовы, проверяем после Act
-var emailSpy = Substitute.For<IEmailSender>();
-var service = new OrderService(emailSpy);
-
-service.Complete(order);
-
-emailSpy.Received(1).Send(Arg.Is<Email>(e => e.To == order.CustomerEmail));
-```
+Fake полезен, если его поведение достаточно близко к нужному контракту; сложный fake сам требует сопровождения.
 
 #### Mock
 
-```csharp
-// Ожидания + проверка — всё через Moq/NSubstitute
-var gateway = new Mock<IPaymentGateway>();
-gateway.Setup(g => g.Charge("tok_valid", 100m))
-       .ReturnsAsync(PaymentResult.Success());
-
-var service = new PaymentService(gateway.Object);
-await service.Process(order);
-
-gateway.Verify(g => g.Charge("tok_valid", 100m), Times.Once);
-```
-
 **Правило**: используй Mock только когда нужно проверить, что взаимодействие произошло. Для возврата данных — Stub или Fake.
 
-## Mocking
+## Один сценарий с разными двойниками
 
-**NSubstitute** — лаконичный, хорошо читается:
+Заказ без доступного остатка должен быть отклонён без списания денег. Stub склада возвращает «нет остатка». Spy платежей записывает обращения. После действия проверяем отказ и отсутствие платёжной команды — это два связанных наблюдения одного сценария.
 
-```csharp
-var repo = Substitute.For<IOrderRepository>();
-repo.Find(Arg.Any<Guid>()).Returns(order);
-repo.Received(1).Save(Arg.Is<Order>(o => o.Total > 0));
-```
+Для сценария «сохранённый заказ можно прочитать» достаточно простого fake-хранилища, если проверяется логика приложения. Но fake на словаре может сохранить ссылку на изменяемый объект: последующее изменение без Save станет видно при чтении. Настоящая БД может вести себя иначе. Поэтому ограничения fake нужно знать, а SQL, ограничения и конкурентные транзакции проверять отдельно.
 
-**Moq** — более многословный, но гибкий:
-
-```csharp
-var repo = new Mock<IOrderRepository>();
-repo.Setup(r => r.Find(It.IsAny<Guid>())).ReturnsAsync(order);
-repo.Verify(r => r.Save(It.Is<Order>(o => o.Total > 0)), Times.Once);
-```
-
-Рекомендация: **NSubstitute** для новых проектов. Moq — если уже используется в проекте.
-
-## Fake vs Mock
-
-```csharp
-// Mock — хрупко: тест знает о деталях реализации
-[Fact]
-public void Complete_ValidOrder_SendsConfirmationEmail()
-{
-    var email = new Mock<IEmailSender>();
-    var service = new OrderService(email.Object);
-
-    service.Complete(new OrderBuilder().Build());
-
-    // Проверяем конкретный вызов — при рефакторинге сломается
-    email.Verify(e => e.Send(It.Is<Email>(m =>
-        m.Template == "order-confirmation" &&
-        m.To.Contains("@")
-    )), Times.Once);
-}
-
-// Fake — устойчиво: проверяем результат, а не вызов
-public class SpyEmailSender : IEmailSender
-{
-    public List<Email> Sent { get; } = new();
-    public Task Send(Email email) { Sent.Add(email); return Task.CompletedTask; }
-}
-
-[Fact]
-public void Complete_ValidOrder_SendsOneEmail()
-{
-    var spy = new SpyEmailSender();
-    var service = new OrderService(spy);
-
-    service.Complete(new OrderBuilder().Build());
-
-    Assert.Single(spy.Sent);
-}
-```
+Быстрый реальный калькулятор обычно проще подставить напрямую. Если заменить stub-ответом сам расчёт и проверить только получившееся число, можно вообще перестать исполнять интересующее правило. [Примеры ролей на C#](../../languages/csharp-dotnet/testing/03-test-doubles.md#test-doubles).
 
 ## Подводные камни
 
-SpyEmailSender в примере — spy. Mock и spy могут проверять одинаковое наблюдаемое взаимодействие; устойчивость зависит от проверяемого контракта.
+Mock и spy могут проверять одинаковое наблюдаемое взаимодействие; устойчивость теста зависит от проверяемого контракта, а не от названия инструмента.
 
 ## См. также
 
-- [Unit-тесты в .NET](04-unit-tests.md)
+- [Unit-тесты](04-unit-tests.md)
 - [Интеграционные тесты](06-integration-tests.md)
 - [Оглавление раздела](README.md)
+
+## Реализация
+
+[Примеры на C#/.NET](../../languages/csharp-dotnet/testing/03-test-doubles.md).
+
+---
+
+← [AAA и FIRST](02-aaa-first.md) · [Оглавление раздела](README.md) · [Unit-тесты](04-unit-tests.md) →

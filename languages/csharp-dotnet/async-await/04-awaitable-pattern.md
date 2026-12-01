@@ -1,10 +1,15 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Async/Await в .NET](README.md) → Паттерн awaitable/awaiter
+
 # Паттерн awaitable/awaiter
 
 > `await` работает не только с Task — это duck-typing паттерн. Любой тип можно сделать awaitable.
 
+Версионная рамка: C#12/.NET8. Внутренние поля и compiler lowering ниже — учебные схемы, а не буквальная реализация BCL или переносимый allocation-контракт. Примеры с опущенными типами самостоятельны.
+
 ## Содержание
+
 - [Суть паттерна](#суть-паттерна)
-- [Контракт awaiter'а](#контракт-awaitera)
+- [Контракт awaiter'а](#контракт-awaiterа)
 - [Как компилятор раскрывает await](#как-компилятор-раскрывает-await)
 - [OnCompleted vs UnsafeOnCompleted](#oncompleted-vs-unsafeoncompleted)
 - [AsyncTaskMethodBuilder](#asynctaskmethodbuilder)
@@ -13,11 +18,9 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Суть паттерна
 
-Компилятор не проверяет интерфейсы при `await` — он проверяет **наличие методов с нужными сигнатурами** (duck typing). Это значит:
+Компилятор не требует интерфейс от awaitable, но проверяет контракт его awaiter — он проверяет **наличие методов с нужными сигнатурами** (duck typing). Это значит:
 
 - `Task` awaitable, потому что у него есть `GetAwaiter()` — не потому что он реализует какой-то интерфейс
 - Любой свой тип можно сделать awaitable через extension method `GetAwaiter()`
@@ -211,14 +214,14 @@ await ReadNativeAsync(handle);
 - `ValueTask`, `ValueTask<T>`
 - `ConfiguredTaskAwaitable` (результат `task.ConfigureAwait(...)`)
 - `YieldAwaitable` (результат `Task.Yield()`)
-- `IAsyncEnumerable<T>` через `await foreach`
+- `IAsyncEnumerable<T>` используется через отдельный паттерн `await foreach`, а не прямой `await sequence`
 - Любой тип с методом `GetAwaiter()` — instance или extension
 
 ---
 
 ## Подводные камни
 
-**Кастомный awaiter с `IsCompleted` всегда `false`** — это намеренный паттерн для форсирования async-пути (как `Task.Yield()`). Но если `IsCompleted` возвращает `false`, а `UnsafeOnCompleted` никогда не вызывает continuation — поток заблокируется навсегда.
+**Кастомный awaiter с `IsCompleted` всегда `false`** — это намеренный паттерн для форсирования async-пути (как `Task.Yield()`). Но если `IsCompleted` возвращает `false`, а `UnsafeOnCompleted` никогда не вызывает continuation — асинхронный метод не возобновится; это зависшая операция, а не обязательно заблокированный поток.
 
 **`GetResult()` бросает исключение** — это штатное поведение. Если операция завершилась с ошибкой, awaiter.`GetResult()` бросает оригинальное исключение. State machine перехватит его в `try/catch` и передаст в `builder.SetException()`.
 
@@ -231,3 +234,7 @@ await ReadNativeAsync(handle);
 - [03-state-machine.md](03-state-machine.md) — как state machine вызывает awaiter в MoveNext
 - [05-execution-flow.md](05-execution-flow.md) — полный путь через awaiter к continuation
 - [06-synchronization-context.md](06-synchronization-context.md) — как SyncContext влияет на UnsafeOnCompleted
+
+---
+
+← [State Machine: как компилятор трансформирует async/await](03-state-machine.md) · [Оглавление раздела](README.md) · [Пайплайн выполнения async-метода](05-execution-flow.md) →

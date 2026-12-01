@@ -1,36 +1,39 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Async/Await в .NET](README.md) → ValueTask
+
 # ValueTask
 
 > ValueTask решает одну проблему: `Task` — это объект на куче. Если метод завершается синхронно в 99% случаев, аллокация каждый раз расточительна.
 
+Версионная рамка: C#12/.NET8. Внутренние поля и compiler lowering ниже — учебные схемы, а не буквальная реализация BCL или переносимый allocation-контракт. Примеры с опущенными типами самостоятельны.
+
 ## Содержание
-- [Проблема Task: аллокация на каждый вызов](#проблема-task)
+
+- [Проблема Task](#проблема-task)
 - [Устройство ValueTask](#устройство-valuetask)
 - [Когда использовать ValueTask](#когда-использовать-valuetask)
 - [Когда НЕ использовать ValueTask](#когда-не-использовать-valuetask)
-- [Ограничения: нельзя использовать дважды](#ограничения)
+- [Ограничения](#ограничения)
 - [IValueTaskSource и пулинг](#ivaluetasksource-и-пулинг)
-- [Пулинг state machine (PoolingAsyncValueTaskMethodBuilder)](#пулинг-state-machine)
+- [Пулинг state machine](#пулинг-state-machine)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Проблема Task
 
-`Task<T>` — reference type. Каждый вызов async-метода, который возвращает `Task<T>`, аллоцирует объект на куче. В серверных приложениях с высоким RPS это давление на GC.
+`Task<T>` — reference type. Task<T> может возвращаться уже существующим или кешированным; синхронное завершение не означает обязательную новую allocation. В серверных приложениях с высоким RPS это давление на GC.
 
 ```csharp
-// Каждый вызов → новый объект на куче:
+// Allocation behavior depends on result caching and the runtime:
 public async Task<int> GetFromCache(string key)
 {
     if (cache.TryGet(key, out int val))
-        return val; // ← завершается синхронно, но Task всё равно создаётся
+        return val; // A completed result may reuse a cached Task.
 
     return await db.GetAsync(key); // async path
 }
 ```
 
-Исключения: кешированные Task'и (`Task.FromResult(true)`, `Task.CompletedTask`, int от -1 до 9). Но для пользовательских типов и произвольных значений — всегда новая аллокация.
+Исключения: кешированные Task'и (`Task.FromResult(true)`, `Task.CompletedTask`, некоторые значения int (точный набор не является контрактом)). Но для пользовательских типов и произвольных значений — всегда новая аллокация.
 
 ---
 
@@ -63,7 +66,7 @@ flowchart TD
     style TASK fill:#d80,color:#fff
 ```
 
-На sync path `ValueTask<T>` — просто struct на стеке, 0 аллокаций. Результат хранится прямо в полях struct.
+На sync path ValueTask<T> может хранить результат без отдельного объекта Task; физическое размещение struct и allocation всей операции зависят от использования. Результат хранится прямо в полях struct.
 
 ---
 
@@ -250,3 +253,7 @@ class MyClass
 - [02-task.md](02-task.md) — Task: аллокации, кешированные экземпляры
 - [03-state-machine.md](03-state-machine.md) — AsyncStateMachineBox, который пулируется
 - [04-awaitable-pattern.md](04-awaitable-pattern.md) — IValueTaskSource реализует паттерн awaiter
+
+---
+
+← [SynchronizationContext и ConfigureAwait](06-synchronization-context.md) · [Оглавление раздела](README.md) · [CancellationToken](08-cancellation.md) →

@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Configuration
+
 # Configuration
 
 > ASP.NET Core собирает конфигурацию из нескольких источников. Источник, добавленный позже, перекрывает ранее добавленные. Правильный инструмент для доступа — `IOptions<T>`.
 
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
+
 ## Содержание
+
 - [Источники и порядок приоритетов](#источники-и-порядок-приоритетов)
 - [appsettings.json и структура](#appsettingsjson-и-структура)
 - [Environment Variables](#environment-variables)
@@ -11,8 +16,6 @@
 - [Кастомный Configuration Provider](#кастомный-configuration-provider)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Источники и порядок приоритетов
 
@@ -38,7 +41,7 @@ builder.Configuration
     .AddCommandLine(args);
 ```
 
-Текущее окружение определяется переменной `ASPNETCORE_ENVIRONMENT`. Стандартные значения: `Development`, `Staging`, `Production`.
+WebApplication учитывает DOTNET_ENVIRONMENT и ASPNETCORE_ENVIRONMENT; их приоритет зависит от модели hosting. Не переносить порядок legacy WebHost на CreateBuilder. Стандартные значения: `Development`, `Staging`, `Production`.
 
 ---
 
@@ -143,7 +146,7 @@ User Secrets подключаются автоматически в `Development
 
 ## Reload on Change
 
-`reloadOnChange: true` отслеживает файл через `FileSystemWatcher`. При изменении файла конфигурация перезагружается без перезапуска приложения.
+Поддерживающий reload файловый provider наблюдает изменения; доставка зависит от файловой системы/провайдера. OptionsMonitor реагирует на change tokens, а изменения environment variables сами не означают автоматический reload.
 
 ```csharp
 builder.Configuration.AddJsonFile("appsettings.json", reloadOnChange: true);
@@ -251,3 +254,7 @@ builder.Configuration.Add(
 
 - [07-dependency-injection.md](07-dependency-injection.md) — `IOptions<T>`, `IOptionsSnapshot`, `IOptionsMonitor` подробно
 - [09-hosted-services.md](09-hosted-services.md) — `IOptionsMonitor` в BackgroundService
+
+---
+
+← [Dependency Injection](07-dependency-injection.md) · [Оглавление раздела](README.md) · [Hosted Services](09-hosted-services.md) →

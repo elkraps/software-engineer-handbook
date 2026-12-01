@@ -1,131 +1,42 @@
+[Главная](../../README.md) → [Инженерные практики](../README.md) → [Тестирование](README.md) → Данные для тестов
+
 # Данные для тестов
 
 > Builder, Object Mother и генераторы без случайных падений.
 
 ## Содержание
 
+- [Подготовка воспроизводимых данных](#подготовка-воспроизводимых-данных)
 - [Test Data Builder](#test-data-builder)
 - [Object Mother](#object-mother)
-- [Генераторы данных](#генераторы-данных)
+- [Пример данных и изоляции](#пример-данных-и-изоляции)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
+- [Реализация](#реализация)
+
+## Подготовка воспроизводимых данных
+
+Builder создаёт валидный объект по умолчанию и позволяет явно изменить значимые поля сценария. Object Mother предоставляет именованные готовые наборы данных. Генератор полезен для больших наборов, но значимые граничные значения задавай явно. Фиксированный seed облегчает воспроизведение, а отдельные экземпляры исключают зависимость от порядка тестов.
 
 ## Test Data Builder
 
-Builder решает проблему «хрупких тестов»: когда в конструктор добавляется новое поле — ломаются все тесты, где объект создаётся напрямую.
-
-```csharp
-/// <summary>
-/// Builds Order test fixtures with sensible defaults.
-/// Override only what matters for a specific test.
-/// </summary>
-public class OrderBuilder
-{
-    private Guid _id = Guid.NewGuid();
-    private decimal _total = 100m;
-    private string _currency = "RUB";
-    private Guid _customerId = Guid.NewGuid();
-    private OrderStatus _status = OrderStatus.Pending;
-
-    public OrderBuilder WithId(Guid id) { _id = id; return this; }
-    public OrderBuilder WithTotal(decimal total) { _total = total; return this; }
-    public OrderBuilder WithCurrency(string currency) { _currency = currency; return this; }
-    public OrderBuilder WithStatus(OrderStatus status) { _status = status; return this; }
-    public OrderBuilder WithCustomer(Guid customerId) { _customerId = customerId; return this; }
-
-    public Order Build() => new Order
-    {
-        Id = _id,
-        Total = _total,
-        Currency = _currency,
-        CustomerId = _customerId,
-        Status = _status
-    };
-}
-
-// Использование — тест говорит только о том, что важно
-[Fact]
-public void Refund_CompletedOrder_ChangesStatusToRefunded()
-{
-    var order = new OrderBuilder()
-        .WithStatus(OrderStatus.Completed)
-        .Build();
-
-    order.Refund();
-
-    Assert.Equal(OrderStatus.Refunded, order.Status);
-}
-```
+Builder решает проблему «хрупких тестов»: общие допустимые значения централизуются, а значимые поля сценария остаются видимыми. При изменении инварианта builder тоже придётся обновить; он не должен скрывать важные условия теста.
 
 ## Object Mother
 
 Object Mother — фабрика готовых «персонажей» для тестов. Проще Builder, подходит когда вариантов немного.
 
-```csharp
-/// <summary>
-/// Provides canonical Order instances for tests.
-/// </summary>
-public static class OrderMother
-{
-    public static Order New() => new Order
-    {
-        Id = Guid.Parse("11111111-0000-0000-0000-000000000001"),
-        Total = 100m,
-        Currency = "RUB",
-        Status = OrderStatus.Pending
-    };
-
-    public static Order Completed() => new Order
-    {
-        Id = Guid.Parse("22222222-0000-0000-0000-000000000002"),
-        Total = 250m,
-        Currency = "USD",
-        Status = OrderStatus.Completed
-    };
-
-    public static Order OverThreshold() => new Order
-    {
-        Id = Guid.Parse("33333333-0000-0000-0000-000000000003"),
-        Total = 10_001m,  // превышает лимит 10 000
-        Currency = "RUB",
-        Status = OrderStatus.Pending
-    };
-}
-
-// Использование
-[Fact]
-public void Approve_OrderOverThreshold_RequiresManualReview()
-{
-    var order = OrderMother.OverThreshold();
-    var result = _service.Approve(order);
-    Assert.Equal(ApprovalStatus.PendingReview, result.Status);
-}
-```
-
 **Когда Builder, когда Mother:**
-- Mother — когда нужны 3–5 фиксированных пресетов
+- Mother — когда достаточно небольшого набора именованных сценариев
 - Builder — когда нужна гибкая настройка разных комбинаций
 
-## Генераторы данных
+## Пример данных и изоляции
 
-**AutoFixture** — генерирует объекты с заполненными свойствами:
+Для теста возврата нужен оплаченный заказ. Именованный набор `PaidOrder` показывает предусловие; builder позволяет задать спорную сумму. Остальные поля имеют простые валидные значения. Тест отрицательной суммы переопределяет именно сумму, чтобы отказ нельзя было объяснить ещё и отсутствующей валютой.
 
-```csharp
-var fixture = new Fixture();
-var order = fixture.Create<Order>(); // все поля заполнены случайными данными
-var orders = fixture.CreateMany<Order>(10).ToList();
-```
+Каждый вызов фабрики должен возвращать новый изменяемый объект. Иначе тест отмены изменит объект, который следующий тест считает оплаченным. Не делай один общий mutable builder на весь набор.
 
-**Bogus** — генерация реалистичных данных:
-
-```csharp
-var faker = new Faker<Customer>()
-    .RuleFor(c => c.Name, f => f.Name.FullName())
-    .RuleFor(c => c.Email, f => f.Internet.Email())
-    .RuleFor(c => c.Phone, f => f.Phone.PhoneNumber());
-
-var customer = faker.Generate();
-```
+Случайный генератор полезен для больших наборов, но seed не заменяет явные границы. Версия генератора и порядок обращения также могут менять последовательность. При ошибке сохраняй вход, seed и необходимые версии; персональные данные не нужны для реалистичного тестового имени. [Builder и Mother на .NET](../../languages/csharp-dotnet/testing/05-test-data.md#test-data-builder).
 
 ## Подводные камни
 
@@ -133,6 +44,14 @@ var customer = faker.Generate();
 
 ## См. также
 
-- [Unit-тесты в .NET](04-unit-tests.md)
+- [Unit-тесты](04-unit-tests.md)
 - [Интеграционные тесты](06-integration-tests.md)
 - [Оглавление раздела](README.md)
+
+## Реализация
+
+[Примеры на C#/.NET](../../languages/csharp-dotnet/testing/05-test-data.md).
+
+---
+
+← [Unit-тесты](04-unit-tests.md) · [Оглавление раздела](README.md) · [Интеграционные тесты](06-integration-tests.md) →

@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Dependency Injection
+
 # Dependency Injection
 
 > Встроенный DI-контейнер ASP.NET Core управляет временем жизни сервисов. Главная ловушка — Captive Dependency: когда Singleton захватывает Scoped.
 
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
+
 ## Содержание
+
 - [Регистрация и разрешение](#регистрация-и-разрешение)
 - [Lifetimes: Singleton, Scoped, Transient](#lifetimes-singleton-scoped-transient)
 - [Captive Dependency](#captive-dependency)
@@ -12,8 +17,6 @@
 - [IOptions — типизированная конфигурация](#ioptions--типизированная-конфигурация)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Регистрация и разрешение
 
@@ -77,13 +80,13 @@ graph TD
 
 | Lifetime | Создаётся | Уничтожается | Когда использовать |
 |----------|-----------|--------------|-------------------|
-| **Singleton** | При первом запросе или явно | При остановке приложения | Stateless сервисы, кеши, `HttpClient` через фабрику |
+| **Singleton** | При первом запросе или явно | При остановке приложения | Stateless сервисы и кеши с безопасным общим состоянием |
 | **Scoped** | Раз на HTTP-запрос | После завершения запроса | `DbContext`, Unit of Work, per-request state |
-| **Transient** | При каждом вызове `GetService` | После использования (`IDisposable`) | Лёгкие операции, mapper'ы |
+| **Transient** | При каждом вызове `GetService` | При Dispose соответствующего scope/container, если контейнер создал объект | Лёгкие операции, mapper'ы |
 
 Практические правила:
-- `DbContext` — **всегда Scoped**. Не thread-safe, хранит tracked entities.
-- `HttpClient` — **Singleton через `IHttpClientFactory`** (не создавай `new HttpClient()` напрямую).
+- DbContext по умолчанию scoped при AddDbContext; фабрика может выдавать отдельные контексты под единицу работы. Не thread-safe, хранит tracked entities.
+- IHttpClientFactory выдаёт обычно короткоживущие HttpClient и переиспользует handlers. Альтернатива — долгоживущий клиент с настроенным PooledConnectionLifetime; это не singleton клиента «через фабрику».
 - `ILogger<T>` — Singleton, создаётся фреймворком.
 
 ---
@@ -287,7 +290,7 @@ public class EmailService
 |--|:---:|:---:|:---:|
 | Lifetime | Singleton | Scoped | Singleton |
 | Обновляется | Нет | Раз в запрос | Немедленно (OnChange) |
-| Для BackgroundService | Нет | Нет | **Да** |
+| Для BackgroundService | Да, если достаточно startup-снимка | Только внутри отдельного scope | Да, для поддерживаемого reload |
 
 Валидация опций при старте:
 
@@ -324,3 +327,7 @@ builder.Services.AddSingleton<IPlugin, PluginB>();
 - [02-request-lifecycle.md](02-request-lifecycle.md) — как DI Scope привязан к HTTP-запросу
 - [08-configuration.md](08-configuration.md) — источники конфигурации для `IOptions`
 - [09-hosted-services.md](09-hosted-services.md) — `IServiceScopeFactory` в BackgroundService
+
+---
+
+← [Exception Handling](06-exception-handling.md) · [Оглавление раздела](README.md) · [Configuration](08-configuration.md) →

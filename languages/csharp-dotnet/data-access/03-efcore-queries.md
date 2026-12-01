@@ -1,8 +1,13 @@
-# EF Core: LINQ→SQL трансляция, Include, загрузка связей
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [EF Core + LINQ: доступ к данным в .NET](README.md) → EF Core: трансляция LINQ в SQL, Include, загрузка связей
+
+# EF Core: трансляция LINQ в SQL, Include, загрузка связей
 
 > Понять, как EF превращает LINQ в SQL — значит понять, что уходит на сервер, а что выполняется в C#. Неправильная граница client/server evaluation — главная причина неожиданной нагрузки на БД.
 
+Рамка примеров: EF Core8/.NET8; Npgsql8 и PostgreSQL16 там, где используется UseNpgsql. SQL и планы зависят от provider. Блоки с опущенной моделью/регистрациями самостоятельным приложением не являются.
+
 ## Содержание
+
 - [LINQ→SQL Pipeline](#linqsql-pipeline)
 - [Client vs Server Evaluation](#client-vs-server-evaluation)
 - [Eager Loading: Include / ThenInclude](#eager-loading-include--theninclude)
@@ -12,8 +17,6 @@
 - [Lazy Loading](#lazy-loading)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## LINQ→SQL Pipeline
 
@@ -215,7 +218,7 @@ ORDER BY p.OrderId;
 
 **Когда НЕ использовать:**
 - Если важна консистентность данных в момент чтения (split queries выполняются в разных транзакциях — теоретически данные могут измениться между запросами)
-- При включённой пагинации — split queries несовместимы с пагинацией верхнего уровня
+- При Skip/Take в EF8 split queries допустимы, но OrderBy должен быть полностью уникальным: например, CreatedAt затем Id
 
 **Глобально:**
 
@@ -334,7 +337,7 @@ public class Order
 
 **Include на большой граф без Select — over-fetching.** `Include(o => o.Customer)` загружает все поля Customer, даже если нужны только `Name` и `Email`. Для экономии трафика используй проекцию через `Select` — см. [04-projection-notracking.md](04-projection-notracking.md).
 
-**AsSplitQuery и транзакционная консистентность.** Три запроса выполняются последовательно. Если между первым и вторым запросом другой процесс изменит данные — получишь несогласованный снимок. В большинстве сценариев это несущественно, но при высоких требованиях к консистентности — обяжи снять все в одной транзакции:
+**AsSplitQuery и транзакционная консистентность.** Три запроса выполняются последовательно. Если между первым и вторым запросом другой процесс изменит данные — получишь несогласованный снимок. Для общего снимка недостаточно любой транзакции: ниже RepeatableRead даёт snapshot именно в PostgreSQL16; семантику другого provider проверяют отдельно:
 
 ```csharp
 await using var tx = await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead);
@@ -351,7 +354,7 @@ await tx.CommitAsync();
 // WRONG: Include не применяется к FindAsync
 var order = await dbContext.Orders
     .Include(o => o.Customer)
-    .FindAsync(42);  // компилируется, но Include игнорируется!
+    .FindAsync(42);  // DOES NOT COMPILE: Include returns IQueryable, which has no FindAsync.
 
 // CORRECT: используй FirstOrDefaultAsync
 var order = await dbContext.Orders
@@ -366,3 +369,7 @@ var order = await dbContext.Orders
 - [01-linq-core.md](01-linq-core.md) — IQueryable, Expression Trees, deferred execution
 - [04-projection-notracking.md](04-projection-notracking.md) — Select vs Include, AsNoTracking
 - [05-n-plus-one.md](05-n-plus-one.md) — N+1 из-за Lazy Loading, все способы исправить
+
+---
+
+← [EF Core: DbContext, Change Tracker, SaveChanges](02-efcore-architecture.md) · [Оглавление раздела](README.md) · [Проекция и AsNoTracking](04-projection-notracking.md) →

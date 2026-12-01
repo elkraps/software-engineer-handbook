@@ -1,0 +1,2 @@
+# MIT-licensed CommonMark parser; tested against this installed version.
+markdown-it-py==4.0.0

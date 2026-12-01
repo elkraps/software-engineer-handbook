@@ -1,2 +1,5 @@
 .idea
 .DS_Store
+.site/.build/
+.site/.venv/
+__pycache__/

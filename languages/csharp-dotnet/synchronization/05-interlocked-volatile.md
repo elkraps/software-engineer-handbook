@@ -1,20 +1,23 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Примитивы синхронизации](README.md) → Interlocked, volatile и lock-free алгоритмы
+
 # Interlocked, volatile и lock-free алгоритмы
 
 > Атомарные операции — самый быстрый способ синхронизации для простых случаев. CAS-цикл — основа всех lock-free структур данных.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [Interlocked](#interlocked)
 - [volatile keyword](#volatile-keyword)
 - [Volatile.Read / Volatile.Write](#volatileread--volatilewrite)
-- [Lock-free алгоритмы: CAS loop](#lock-free-алгоритмы-cas-loop)
+- [Lock-free алгоритмы CAS loop](#lock-free-алгоритмы-cas-loop)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Interlocked
 
-**Что это:** набор атомарных операций с полным memory barrier. Реализуются через специальные CPU-инструкции (`lock cmpxchg`, `lock xadd`), которые блокируют cache line на время операции. Стоимость ~5-10 нс.
+**Что это:** набор атомарных операций с полным memory barrier. Реализуются через специальные CPU-инструкции (`lock cmpxchg`, `lock xadd`), которые блокируют cache line на время операции. Стоимость измеряемый overhead.
 
 ```csharp
 private long _counter;
@@ -184,7 +187,7 @@ void Consume()
 2. Тип не поддерживает `volatile` keyword (`long`, `double`)
 3. Generic-поля
 
-**Важно:** `Volatile.Read(ref long)` **не делает чтение атомарным** на 32-bit. Только добавляет acquire-семантику. Для атомарного чтения `long` на 32-bit — `Interlocked.Read`.
+**Важно:** Volatile.Read/Write для поддерживаемых 64-битных типов дают атомарный доступ даже на 32-bit. Это отличается от обычного чтения/записи long и не делает составное read-modify-write атомарным.
 
 ---
 
@@ -331,3 +334,7 @@ private volatile int[] _array; // атомарна смена _array на дру
 - [01-fundamentals.md](01-fundamentals.md) — atomicity, visibility, ordering: три проблемы, которые решает Interlocked
 - [02-lock-monitor.md](02-lock-monitor.md) — lock как альтернатива для сложных критических секций
 - [07-concurrent-collections.md](07-concurrent-collections.md) — ConcurrentDictionary/Queue используют CAS внутри
+
+---
+
+← [Kernel-mode примитивы](04-kernel-mode.md) · [Оглавление раздела](README.md) · [Async-совместимая синхронизация](06-async-sync.md) →

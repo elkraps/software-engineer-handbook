@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [CLR Fundamentals](README.md) → Value Types vs Reference Types
+
 # Value Types vs Reference Types
 
 > Фундаментальное разделение в .NET — всё остальное (stack/heap, boxing, GC) вытекает из него.
 
+Версионная рамка примеров: C# 12/.NET 8. Более новые возможности отмечены отдельно. Схемы памяти и IL — объясняющие модели, а не переносимый бинарный контракт; независимые фрагменты с опущенными типами не являются одной программой.
+
 ## Содержание
+
 - [Иерархия типов](#иерархия-типов)
 - [Ключевые различия](#ключевые-различия)
 - [Семантика копирования](#семантика-копирования)
@@ -12,8 +17,6 @@
 - [Nullable\<T\>](#nullablet)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Иерархия типов
 
@@ -36,7 +39,7 @@ graph TD
     RT --> IFACE["interface"]
 ```
 
-Все типы в .NET наследуются от `System.Object`. Value types наследуются через `System.ValueType`, который переопределяет `Equals` и `GetHashCode` для value-based сравнения.
+Обычные value/reference типы участвуют в единой системе типов; это не распространяют на pointer/function-pointer типы и специальные ограничения ref struct. Value types наследуются через `System.ValueType`, который переопределяет `Equals` и `GetHashCode` для value-based сравнения.
 
 ---
 
@@ -45,8 +48,8 @@ graph TD
 | | Value Type | Reference Type |
 |---|---|---|
 | **Хранит** | Сами данные (inline) | Ссылку (pointer) на данные |
-| **Копирование** | Побитовая копия всех данных | Копия ссылки (данные shared) |
-| **Equality по умолчанию** | Сравнение всех полей | Сравнение ссылок (ReferenceEquals) |
+| **Копирование** | Копия значения, включая ссылки в полях, без deep clone | Копия ссылки (данные shared) |
+| **Equality по умолчанию** | Сравнение всех полей | Для обычного class — ссылок; string/record и перегрузки меняют equality |
 | **null** | Нет (если не `Nullable<T>`) | Да |
 | **Наследование** | Нет (sealed implicitly) | Да |
 | **Overhead объекта** | 0 байт | 16 байт (Sync Block + MT pointer) |
@@ -242,7 +245,7 @@ if (age is int a)
     Console.WriteLine(a); // a — распакованный int, доступен только здесь
 ```
 
-**Nullable<T> не является reference type.** `null` для `Nullable<int>` — это `HasValue = false`, а не null-ссылка. Sizeof: `Nullable<int>` = 8 байт (4 для bool + alignment + 4 для int).
+**Nullable<T> не является reference type.** `null` для `Nullable<int>` — это `HasValue = false`, а не null-ссылка. Размер и padding зависят от layout; bool не превращается в 4-байтовый тип из-за выравнивания. Проверяют измерением конкретного представления, не формулой языка.
 
 **Boxing nullable:**
 
@@ -299,3 +302,7 @@ void Process(in BigStruct s) { ... } // нет копирования, нет м
 - [05-struct-class-record.md](05-struct-class-record.md) — struct vs class, readonly struct, ref struct, records
 - [06-boxing.md](06-boxing.md) — boxing/unboxing: механика и как избежать
 - [03-string.md](03-string.md) — string как особый reference type
+
+---
+
+← [.NET Platform: CLR, JIT, NativeAOT](01-dotnet-platform.md) · [Оглавление раздела](README.md) · [string](03-string.md) →

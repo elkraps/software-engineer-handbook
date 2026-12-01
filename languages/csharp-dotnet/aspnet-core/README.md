@@ -1,6 +1,6 @@
-# ASP.NET Core Pipeline
+[Главная](../../../README.md) → [C# и .NET](../README.md) → ASP.NET Core Pipeline
 
-[Главная](../../../README.md) · [Раздел](../README.md)
+# ASP.NET Core Pipeline
 
 Полный разбор внутренностей ASP.NET Core: от байт на TCP-сокете до ответа клиенту. Покрыты Kestrel, middleware, routing, model binding, DI, конфигурация, фоновые сервисы и фильтры.
 

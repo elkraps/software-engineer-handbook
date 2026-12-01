@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Фильтры ASP.NET Core
+
 # Фильтры ASP.NET Core
 
 > Фильтры — это AOP для MVC. Они работают внутри middleware pipeline, ближе к контроллеру, и имеют доступ к ActionContext — чего нет в middleware.
 
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
+
 ## Содержание
+
 - [Место фильтров в pipeline](#место-фильтров-в-pipeline)
 - [Типы фильтров и порядок выполнения](#типы-фильтров-и-порядок-выполнения)
 - [IActionFilter и IAsyncActionFilter](#iactionfilter-и-iasyncactionfilter)
@@ -14,11 +19,9 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Место фильтров в pipeline
 
-Фильтры выполняются **внутри** `EndpointMiddleware` — после того, как middleware pipeline завершил свою работу и управление передано MVC.
+Фильтры выполняются **внутри** `EndpointMiddleware` — внутри вызова MVC endpoint, пока внешние middleware ожидают next.
 
 ```mermaid
 graph LR
@@ -121,7 +124,7 @@ public class ValidateModelFilter : IAsyncActionFilter
 }
 ```
 
-Нельзя реализовать `IActionFilter` и `IAsyncActionFilter` одновременно на одном классе — фреймворк использует только async-версию если оба присутствуют.
+Не следует реализовывать IActionFilter и IAsyncActionFilter одновременно на одном классе — фреймворк использует только async-версию если оба присутствуют.
 
 ---
 
@@ -198,7 +201,7 @@ public class PaginationHeaderFilter : IResultFilter
 
 ## IExceptionFilter
 
-Перехватывает необработанные исключения из **action и других фильтров** (не из middleware). Используй, когда нужен `ActionDescriptor` или `ActionArguments` вместе с исключением:
+Перехватывает необработанные исключения из action и соответствующей MVC-области; не из middleware, resource/result filters или исполнения результата. Используй, когда нужен `ActionDescriptor` или `ActionArguments` вместе с исключением:
 
 ```csharp
 /// <summary>
@@ -228,7 +231,7 @@ public class NotFoundExceptionFilter : IExceptionFilter
         {
             Status = 404,
             Title  = "Resource not found",
-            Detail = context.Exception.Message
+            Detail = "The requested resource was not found."
         });
 
         context.ExceptionHandled = true;
@@ -335,7 +338,7 @@ graph TD
 
 ## Подводные камни
 
-**Short-circuit в `IResourceFilter` пропускает model binding и action, но не `IResultFilter`.** `OnResourceExecuted` и `IResultFilter` всё равно выполнятся. Если выставил `context.Result` в `OnResourceExecuting` — убедись, что `IResultFilter` это корректно обрабатывает.
+**Resource short-circuit** пропускает model binding/action и обычные result filters. Если результат должен обрабатываться и в таких случаях, рассматривают IAlwaysRunResultFilter. После short-circuit не предполагай вызов after-метода самого прервавшего фильтра.
 
 **`IActionFilter` — не замена `IExceptionHandler`.** Фильтры перехватывают только исключения из action и других фильтров. Исключения из middleware (например, из `UseAuthentication`) они не видят.
 
@@ -350,3 +353,7 @@ graph TD
 - [03-middleware.md](03-middleware.md) — middleware vs фильтры: что где применять
 - [06-exception-handling.md](06-exception-handling.md) — `IExceptionHandler` как основной механизм обработки ошибок
 - [04-routing.md](04-routing.md) — endpoint routing, после которого запускаются фильтры
+
+---
+
+← [Hosted Services](09-hosted-services.md) · [Оглавление раздела](README.md)

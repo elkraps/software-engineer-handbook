@@ -1,30 +1,32 @@
+[Главная](../../README.md) → [Backend](../README.md) → [Database Internals](README.md) → High Availability: Patroni, pgBouncer, Raft
+
 # High Availability: Patroni, pgBouncer, Raft
 
-> HA — это не «два сервера». Это автоматический failover с гарантией консистентности через distributed consensus. Без quorum — split-brain.
+> HA — это не «два сервера». Нужны обнаружение отказа, выбор допустимого лидера, остановка старого писателя и переключение клиентов. Consensus DCS координирует роли, но сам не реплицирует данные PostgreSQL.
 
 ## Содержание
+
 - [Active-Passive vs Active-Active](#active-passive-vs-active-active)
 - [Patroni — автоматический failover](#patroni--автоматический-failover)
 - [pgBouncer — connection pooling](#pgbouncer--connection-pooling)
 - [Raft consensus (etcd)](#raft-consensus-etcd)
+- [Проверка восстановления целиком](#проверка-восстановления-целиком)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Active-Passive vs Active-Active
 
 **Active-Passive:**
 - Один primary принимает записи, реплики в hot standby
 - При падении primary — failover к одной из реплик
-- ✅ Простота, строгая консистентность
-- ❌ Простои при failover (30–60 сек без automation)
+- ✅ Один владелец записи упрощает координацию; свежесть чтений зависит от routing
+- ❌ Пауза на обнаружение, promotion и переподключение; длительность измеряют
 
 **Active-Active:**
 - Несколько узлов одновременно принимают записи
 - Требует механизм разрешения конфликтов записи
-- ✅ Нет downtime при failover, geographic distribution
-- ❌ Сложность, eventual consistency, конфликты
+- ✅ Несколько принимающих запись узлов; доступность и задержки зависят от протокола и сбоя
+- ❌ Сложность: quorum/конфликты/географические задержки зависят от конкретной системы
 
 Примеры Active-Active: CockroachDB, YugabyteDB, Cassandra (multi-master).
 
@@ -137,7 +139,7 @@ graph LR
 | Режим | Когда соединение занято | Ограничения |
 |-------|------------------------|-------------|
 | `session` | На всю сессию клиента | Нет (как без pooler) |
-| `transaction` | Только на время транзакции ← **основной** | Нельзя: `SET`, `PREPARE`, `LISTEN`, advisory locks |
+| `transaction` | Только на время транзакции ← **основной** | Нельзя полагаться на session state: SET, SQL PREPARE, LISTEN, session advisory locks |
 | `statement` | На один оператор | Нельзя транзакции из нескольких операторов |
 
 ```ini
@@ -164,7 +166,7 @@ SHOW SERVERS;  -- соединения к PostgreSQL
 SHOW STATS;    -- запросы/сек, объём данных
 ```
 
-**Типичная конфигурация:** 10–20 соединений к PostgreSQL на сервере приложений, до 200–500 клиентских соединений через pgBouncer.
+Числа выше иллюстрируют конфигурацию, а не рекомендуемый размер для любой нагрузки. Пулы разделяются по БД/пользователю; оценивают суммарное число backend-соединений, ожидание клиентов и время транзакций.
 
 ---
 
@@ -200,7 +202,7 @@ sequenceDiagram
 - Кластер работоспособен при `⌊N/2⌋ + 1` живых узлах
   - 3 узла → 2 для quorum (терпит 1 сбой)
   - 5 узлов → 3 для quorum (терпит 2 сбоя)
-- Все записи проходят через лидера → строгая линеаризуемость
+- В etcd обычные KV-операции дают документированные гарантии; serializable reads могут быть устаревшими. Не переносить гарантию DCS на данные PostgreSQL.
 - **Paxos** — более ранний алгоритм, математически строгий, сложнее для понимания и реализации; Raft создавался как «понятный Paxos»
 
 **Практическое следствие для Patroni:** нечётное число узлов etcd. При split-brain (network partition) один сегмент имеет quorum и продолжает работу, другой — нет.
@@ -219,19 +221,25 @@ graph LR
     style E5 fill:#ffcccc
 ```
 
-Partition B не сможет обновить leader lock → Patroni на этих узлах не станет primary.
+Partition B не сможет обновить leader lock. Но прежний primary нужно надёжно демотировать/остановить: недоступный DCS сам физически не запрещает ему писать. Для зависаний и разделений сети проектируют fencing/watchdog и проверяют его отказом.
 
 ---
 
+## Проверка восстановления целиком
+
+Остановить процесс primary и разорвать связь primary с DCS — разные испытания. Во втором старый PostgreSQL может оставаться доступен клиентам. Проверяют, кто принимает запись после отказа, какие подтверждённые операции сохранились, когда обновились маршруты и что делает клиент с неизвестным исходом COMMIT.
+
+Повтор после ошибки соединения требует идемпотентности либо проверки операции. Readiness прокси и новый leader lock не доказывают отсутствие старого писателя; успешный promotion не доказывает наличие всех данных. Отдельно проверяют восстановление backup/PITR: реплика не защищает от ошибочного удаления, которое она тоже применит.
+
 ## Подводные камни
 
-**TTL слишком короткий** — ложные failover при кратковременном spike нагрузки (primary не успевает обновить lock). Рекомендация: TTL ≥ 30 сек, heartbeat ≤ TTL/3.
+**TTL слишком короткий** — ложные failover при кратковременном spike нагрузки (primary не успевает обновить lock). Для Patroni 4.1.5 соблюдают `loop_wait + 2 * retry_timeout <= ttl`; выбирают значения с учётом задержек и проверяют отказ.
 
-**`transaction` mode pgBouncer несовместим с `SET`/`PREPARE`/advisory locks.** Состояние сессии сбрасывается при возврате соединения в пул (`DISCARD ALL`). Если приложение использует prepared statements — нужен `session` mode или `server_reset_query = ""`.
+**Transaction pooling меняет принадлежность сессии.** SQL PREPARE и session advisory locks не переносятся между backend-соединениями. В актуальном PgBouncer protocol-level prepared statements поддерживаются при ненулевом `max_prepared_statements`; это другой механизм. `server_reset_query` в transaction mode по умолчанию не выполняется и отключение reset не решает проблему привязки к сессии.
 
 **PgBouncer как SPOF.** Один pgBouncer — single point of failure. Продакшн: два pgBouncer с keepalived/HAProxy перед ними.
 
-**Failover ≠ мгновенный переход.** Patroni failover занимает TTL + время promote (~30–60 сек). Приложение должно обрабатывать ошибки подключения и иметь retry-логику.
+**Failover ≠ мгновенный переход.** Длительность зависит от вида отказа, таймаутов, восстановления primary, promotion и health checks. Приложение должно обрабатывать ошибки подключения и иметь retry-логику.
 
 **Replication lag при failover.** Если реплика отстала от primary (lag > 0), при promote она не имеет последних транзакций. Patroni настраивает `maximum_lag_on_failover` — реплики с большим lag не участвуют в выборах.
 
@@ -241,3 +249,7 @@ Partition B не сможет обновить leader lock → Patroni на эт
 
 - [07-replication.md](07-replication.md) — streaming replication, на которой строится Patroni
 - [06-sharding.md](06-sharding.md) — HA внутри каждого шарда
+
+---
+
+← [Репликация в PostgreSQL](07-replication.md) · [Оглавление раздела](README.md) · [Оптимизация запросов в PostgreSQL](09-query-optimization.md) →

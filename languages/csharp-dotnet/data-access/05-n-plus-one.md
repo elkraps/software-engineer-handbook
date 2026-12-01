@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [EF Core + LINQ: доступ к данным в .NET](README.md) → N+1 проблема: обнаружение и исправление
+
 # N+1 проблема: обнаружение и исправление
 
 > N+1 — это когда для загрузки N заказов приложение делает N+1 запросов к БД: один общий и по одному для каждой связанной сущности. Незаметна в dev, убивает production при нагрузке.
 
+Рамка примеров: EF Core8/.NET8; Npgsql8 и PostgreSQL16 там, где используется UseNpgsql. SQL и планы зависят от provider. Блоки с опущенной моделью/регистрациями самостоятельным приложением не являются.
+
 ## Содержание
+
 - [Что такое N+1](#что-такое-n1)
 - [Классический N+1 через Lazy Loading](#классический-n1-через-lazy-loading)
 - [Вложенный N×M+1](#вложенный-nm1)
@@ -13,8 +18,6 @@
 - [Исправление: ручная batch-загрузка](#исправление-ручная-batch-загрузка)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Что такое N+1
 
@@ -136,7 +139,7 @@ public class QueryCountInterceptor : DbCommandInterceptor
         if (_count > 10)
         {
             // Log warning: potential N+1 detected
-            Console.WriteLine($"[N+1 Warning] Query #{_count}: {command.CommandText[..50]}...");
+            Console.WriteLine($"[N+1 Warning] Query #{_count}: {command.CommandText[..Math.Min(50, command.CommandText.Length)]}...");
         }
         return new ValueTask<DbDataReader>(result);
     }
@@ -168,6 +171,8 @@ public async Task GetOrders_ExecutesExactlyOneQuery()
 ```
 
 ---
+
+Счётчик выше — только async reader commands одного экземпляра контекста, не универсальный request-scoped detector: sync/scalar/non-query пути им не покрыты. Для production нужны выбранная область измерения и логирование без чувствительных параметров; порог 10 — иллюстрация.
 
 ## Исправление: Include
 
@@ -227,7 +232,7 @@ var summaries = await dbContext.Orders
 Когда включение нескольких коллекций создаёт картезианское взрывание — `AsSplitQuery` делает отдельный SELECT для каждой коллекции.
 
 ```csharp
-// N + N + N запросов вместо одного огромного JOIN
+// Three queries for the root and two included collections, not 3N.
 var orders = await dbContext.Orders
     .Include(o => o.Items)
     .Include(o => o.Payments)
@@ -326,3 +331,7 @@ Console.WriteLine(order.Customer.Name);  // OK, Customer уже загружен
 - [03-efcore-queries.md](03-efcore-queries.md) — Include, ThenInclude, AsSplitQuery
 - [04-projection-notracking.md](04-projection-notracking.md) — Select как альтернатива Include
 - [06-relationships.md](06-relationships.md) — навигационные свойства, типы коллекций
+
+---
+
+← [Проекция и AsNoTracking](04-projection-notracking.md) · [Оглавление раздела](README.md) · [EF Core: связи, навигационные свойства, cascade delete](06-relationships.md) →

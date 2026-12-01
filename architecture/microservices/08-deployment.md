@@ -1,8 +1,12 @@
+[Главная](../../README.md) → [Архитектура](../README.md) → [Микросервисы](README.md) → Deployment
+
 # Deployment
 
-> От Docker-образа до продовой выкладки без даунтайма: как собрать образ, какими объектами Kubernetes управляет сервисом, и три стратегии выкатки нового кода с разным риском.
+> Новый контейнер должен не только запуститься, но и безопасно принять трафик рядом с предыдущей версией.
 
 ## Содержание
+
+- [Развёртывание приложения](#развёртывание-приложения)
 - [Docker](#docker)
 - [Kubernetes — ключевые объекты](#kubernetes--ключевые-объекты)
 - [Стратегии деплоя](#стратегии-деплоя)
@@ -10,204 +14,116 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
+## Развёртывание приложения
+
+Путь выпуска: собрать артефакт → упаковать образ → запустить экземпляры → проверить готовность → направить трафик → наблюдать результат. Каждая стрелка имеет отдельное условие успеха. Запущенный процесс ещё не гарантирует готовность обслуживать запросы.
+
+В нашем магазине старая и новая версии Orders некоторое время работают одновременно. Значит, совместимыми должны оставаться HTTP-контракты, сообщения и схема БД. Откат образа не откатывает автоматически уже записанные данные.
+
 ## Docker
 
-Multi-stage build даёт минимальный итоговый образ — SDK нужен только на этапе сборки, в runtime-образе его нет.
+Образ задаёт файловую систему и параметры запуска; контейнер — работающий экземпляр. Сборка и runtime решают разные задачи. Multi-stage Dockerfile позволяет собрать артефакт в одной стадии и перенести только нужные файлы в финальную.
 
 ```dockerfile
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+# Conceptual template: replace placeholders before building.
+FROM <builder-image> AS build
 WORKDIR /src
-COPY ["OrderService.csproj", "."]
-RUN dotnet restore
-COPY .. .
-RUN dotnet publish -c Release -o /app/publish
+COPY . .
+RUN <build-command-producing-/out>
 
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM <runtime-image>
 WORKDIR /app
-RUN adduser --disabled-password --gecos "" appuser # непривилегированный пользователь
-USER appuser
-COPY --from=build /app/publish .
-EXPOSE 8080
-ENTRYPOINT ["dotnet", "OrderService.dll"]
+COPY --from=build /out/ .
+ENTRYPOINT ["/app/service"]
 ```
+
+Это шаблон, не исполняемый Dockerfile. В финальную стадию не нужно автоматически переносить SDK, исходники и кеш сборки. Но размер и безопасность зависят также от выбранной базы, зависимостей и содержимого копии: multi-stage не гарантирует минимальность сам по себе.
+
+Определи непривилегированного пользователя, writable-каталоги и обработку завершения. Секреты окружения не должны попадать в образ. Для повторяемого выпуска фиксируют используемый артефакт; изменяемый тег сам по себе не идентифицирует неизменный набор байтов. [.NET Dockerfile](../../languages/csharp-dotnet/microservices/08-deployment.md#docker).
 
 ## Kubernetes — ключевые объекты
 
-**Pod** — минимальная единица, один или несколько контейнеров с общей сетью и хранилищем.
+Pod содержит контейнеры с общими условиями исполнения. Deployment управляет желаемыми репликами и изменением Pod template. Service даёт логическую точку доступа к подходящим Pod; ConfigMap хранит несекретную конфигурацию, Secret — отдельный объект для чувствительных значений, который всё равно требует настройки доступа и защиты хранения.
 
-**Deployment** — управляет Pod'ами: rolling update, rollback, желаемое число реплик.
+Нейтральный пример предполагает уже опубликованный образ приложения с тремя health endpoints. Имя registry и тег — учебные placeholders; перед применением их заменяют.
 
 ```yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: order-service
+  name: orders
 spec:
   replicas: 3
   selector:
-    matchLabels:
-      app: order-service
+    matchLabels: { app: orders }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   template:
     metadata:
-      labels:
-        app: order-service
+      labels: { app: orders }
     spec:
       containers:
-      - name: order-service
-        image: myregistry/order-service:1.2.3
-        ports:
-        - containerPort: 8080
-        env:
-        - name: ConnectionStrings__Default
-          valueFrom:
-            secretKeyRef:
-              name: order-service-secrets
-              key: db-connection-string
-        - name: ASPNETCORE_ENVIRONMENT
-          valueFrom:
-            configMapKeyRef:
-              name: order-service-config
-              key: environment
-        resources:
-          requests:
-            memory: "128Mi"
-            cpu: "100m"
-          limits:
-            memory: "512Mi"
-            cpu: "500m"
-        livenessProbe:
-          httpGet: { path: /health/live, port: 8080 }
-          initialDelaySeconds: 30
-          periodSeconds: 10
-        readinessProbe:
-          httpGet: { path: /health/ready, port: 8080 }
-          initialDelaySeconds: 10
-          periodSeconds: 5
-```
-
-Пробы ссылаются на эндпоинты из [Health Checks](07-observability.md#health-checks).
-
-**Service** — стабильное DNS-имя + virtual IP для доступа к Pod'ам:
-
-```yaml
+        - name: orders
+          image: registry.example.test/orders:reviewed-release
+          ports:
+            - { name: http, containerPort: 8080 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+---
 apiVersion: v1
 kind: Service
 metadata:
-  name: order-service
+  name: orders
 spec:
-  selector:
-    app: order-service
+  selector: { app: orders }
   ports:
-  - port: 80
-    targetPort: 8080
-  type: ClusterIP # внутренний; LoadBalancer для внешнего доступа
+    - { port: 80, targetPort: http }
 ```
 
-**ConfigMap и Secret:**
+Пороги и ресурсы здесь иллюстративные, не production-рекомендация. При выбранной rolling-стратегии Deployment старается сохранять доступность реплик и допускает дополнительный Pod. Нужна ёмкость для него. Если новая версия не проходит readiness, rollout может остановиться; это лучше, чем считать её готовой по факту старта процесса.
 
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: order-service-config
-data:
-  environment: "Production"
-  kafka-brokers: "kafka:9092"
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: order-service-secrets
-type: Opaque
-stringData:
-  db-connection-string: "Host=postgres;Database=orders;Username=app;Password=secret"
-```
+При остановке обработчик должен завершать или безопасно передавать работу в пределах grace period. Readiness не завершает мгновенно все уже установленные соединения. [Endpoints .NET](../../languages/csharp-dotnet/microservices/08-deployment.md#kubernetes--ключевые-объекты).
 
 ## Стратегии деплоя
 
-**Rolling Update** (дефолт в Kubernetes) — поды обновляются постепенно, старый Pod убирается только когда новый прошёл readiness check:
+| Стратегия | Как меняется трафик | Что проверить |
+|---|---|---|
+| Rolling | Реплики заменяются постепенно | Совместимость соседних версий и capacity |
+| Blue/Green | Точка входа переключается на другой набор | Прогрев, фоновые consumers, длительные соединения |
+| Canary | Ограниченная доля идёт в новую версию | Способ управления долей и критерий остановки |
 
-```yaml
-spec:
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 1       # максимум 1 лишний Pod во время update
-      maxUnavailable: 0 # 0 недоступных Pod'ов — zero-downtime
-```
+Доля трафика canary требует конкретного механизма маршрутизации: gateway, mesh или поддерживаемого controller. Универсального поля «вес canary» у любого Ingress нет.
 
-**Blue-Green:**
-
-```
-Blue (v1.0): 3 replicas ← трафик
-Green (v2.0): 3 replicas ← нет трафика, тестируем
-
-Переключение: Service selector → green
-Если что-то не так: Service selector → blue (мгновенный rollback)
-```
-
-Требует двойные ресурсы на время деплоя. Чистый переключатель без постепенного rollout.
-
-**Canary:**
-
-```
-v1.0: 90% трафика
-v2.0: 10% трафика (canary)
-
-Мониторинг: error rate, latency у canary vs stable
-Если OK → постепенно увеличиваем до 100%
-Если плохо → откатываем canary
-```
-
-В Kubernetes реализуется через `weight` в Ingress или через Service Mesh (Istio `VirtualService` — см. [Service Discovery и API Gateway](06-gateway-discovery.md#service-mesh)).
+Для изменения БД применим учебный порядок expand/contract: добавить новое совместимое поле → выпустить читающий оба варианта код → заполнить данные → переключить использование → удалить старое после окончания окна совместимости. Удаление колонки до отката приложения сделает откат образа бесполезным.
 
 ## Feature Flags
 
-Деплой кода отделён от включения функциональности — новую логику можно выкатить «выключенной» и включить позже без нового деплоя.
+Флаг отделяет доставку кода от включения поведения. В магазине новая форма оформления может быть выключена после выкладки, пока команда проверяет техническое состояние. Но отключение флага не возвращает уже списанные деньги и не отменяет миграцию БД.
 
-```csharp
-builder.Services.AddFeatureManagement()
-    .AddFeatureFilter<PercentageFilter>()  // % пользователей
-    .AddFeatureFilter<TargetingFilter>();  // конкретные пользователи/группы
-```
-
-```json
-{
-  "FeatureManagement": {
-    "NewCheckout": true,
-    "ExperimentalPricing": {
-      "EnabledFor": [
-        { "Name": "Percentage", "Parameters": { "Value": 10 } }
-      ]
-    }
-  }
-}
-```
-
-```csharp
-public class CheckoutService
-{
-    private readonly IFeatureManager _features;
-
-    public async Task<CheckoutResult> CheckoutAsync(CartId cartId, CancellationToken ct)
-    {
-        if (await _features.IsEnabledAsync("NewCheckout"))
-            return await NewCheckoutFlowAsync(cartId, ct);
-
-        return await LegacyCheckoutAsync(cartId, ct);
-    }
-}
-```
+Для каждого флага нужны владелец, выбранный вариант при недоступности конфигурации и условие удаления. Если решение должно быть одинаковым на всём запросе, фиксируй его для этой операции. [Пример переключения .NET](../../languages/csharp-dotnet/microservices/08-deployment.md#feature-flags).
 
 ## Подводные камни
 
-- `maxUnavailable: 0` без соответствующего `readinessProbe` — Kubernetes не знает, когда новый Pod реально готов принимать трафик, и может отправлять запросы в под, который ещё не поднялся.
-- Blue-Green без синхронизации схемы БД — если Green использует новую миграцию, а Blue ещё работает со старой схемой, откат на Blue после переключения может сломаться из-за несовместимости данных.
-- Canary без реального мониторинга метрик (error rate/latency) во время раската — «канарейка» превращается в обычный поэтапный rollout без сигнала для остановки при деградации.
-- Feature Flags, которые никогда не удаляют после полного релиза — код обрастает мёртвыми ветками `if (flag) {...} else {...}`, где `else` никогда не выполняется.
+Не запускай несколько неконтролируемых миграторов схемы из каждой реплики. Не публикуй незавершённую версию только потому, что liveness зелёный. Наличие rollback-команды проверяй вместе с совместимостью данных и сообщений, а не отдельно от них.
 
 ## См. также
 
-- [Observability](07-observability.md) — health checks, на которых строятся Kubernetes probes
-- [Service Discovery и API Gateway](06-gateway-discovery.md) — Canary через Service Mesh
-- [Антипаттерны](09-antipatterns.md) — Big Bang Rewrite как противоположность постепенным стратегиям деплоя
+- [Gateway и discovery](06-gateway-discovery.md) — маршруты и адресация.
+- [Observability](07-observability.md) — условия готовности и наблюдение за выпуском.
+
+---
+
+← [Observability](07-observability.md) · [Оглавление раздела](README.md) · [GRASP в микросервисах и антипаттерны](09-antipatterns.md) →

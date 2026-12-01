@@ -1,183 +1,73 @@
+[Главная](../../README.md) → [Архитектура](../README.md) → [Микросервисы](README.md) → Паттерны данных
+
 # Паттерны данных
 
-> Каждый сервис владеет своими данными — но как тогда читать данные из нескольких сервисов и хранить историю изменений? Database per Service, CQRS и Event Sourcing отвечают на эти два вопроса.
+> Отделяй владельца данных, способ чтения и способ хранения истории: это три разных решения.
 
 ## Содержание
+
+- [Границы моделей и хранения](#границы-моделей-и-хранения)
 - [Database per Service](#database-per-service)
-- [CQRS](#cqrs-command-query-responsibility-segregation)
+- [CQRS (Command Query Responsibility Segregation)](#cqrs-command-query-responsibility-segregation)
 - [Event Sourcing](#event-sourcing)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
+## Границы моделей и хранения
+
+Владение данными отвечает на вопрос «кто разрешает изменение». CQRS разделяет обязанности чтения и записи. Event Sourcing определяет, что хранится как источник истины. Эти решения можно комбинировать, но одно не требует автоматически остальных.
+
 ## Database per Service
 
-Каждый микросервис владеет своими данными — другие сервисы не могут обращаться напрямую к чужой БД.
+В магазине Orders владеет заказом и его зафиксированной стоимостью, Inventory — остатком и резервом. Соседний сервис обращается через контракт, а не меняет чужие таблицы. Разные схемы на общем сервере могут поддерживать логическое разделение при отдельных доступах; при этом общая инфраструктура сохраняет риски совместной нагрузки и отказа.
 
-```mermaid
-graph TD
-    OS[Order Service] --> ODB[("Orders (PostgreSQL)")]
-    PS[Payment Service] --> PDB[("Payments (PostgreSQL)")]
-    US[User Service] --> UDB[("Users (MongoDB)")]
-    SS[Search Service] --> SDB[("Products (Elasticsearch)")]
-```
+Отчёту нужен список оплаченных заказов с названием товара. Возможны запросы к API владельцев или локальная проекция из событий. Прямой JOIN технически возможен в некоторых схемах размещения, но делает отчёт зависимым от чужой внутренней модели. При переносе БД эта связь станет препятствием.
 
-Зачем: независимый деплой, независимое масштабирование, свобода выбора технологии БД под конкретный сервис, отсутствие coupling через общую схему.
-
-Проблема: JOIN между данными разных сервисов невозможен на уровне БД. Решения:
-- **API Composition** — запросы к нескольким сервисам, агрегация в памяти (на стороне API Gateway или BFF)
-- **CQRS** с отдельным read model, собранным из событий нескольких сервисов
+Копия названия в заказе может быть намеренным историческим снимком. Она не обязана меняться при переименовании товара в каталоге. Для каждого поля проекции нужно определить допустимое устаревание и способ восстановления.
 
 ## CQRS (Command Query Responsibility Segregation)
 
-**Команды (Commands)** изменяют состояние, не возвращают данные. **Запросы (Queries)** читают состояние, не изменяют его. Write Model и Read Model разделены.
+Команда выражает действие: `PlaceOrder`. Запрос возвращает представление: `GetOrderSummary`. Обработчики и модели различаются, но могут читать и записывать одну БД. Команда вправе вернуть идентификатор или результат выполнения; это не превращает её в запрос списка заказов.
 
-```mermaid
-graph LR
-    subgraph "Write Side"
-        CMD["Command: CreateOrder"] --> WS[Write Service]
-        WS --> WDB[("Write DB (Normalized)")]
-        WS -->|"OrderCreated event"| K[(Event Bus)]
-    end
-    subgraph "Read Side"
-        K -->|"project"| PR[Projection Service]
-        PR --> RDB[("Read DB (Denormalized / Redis)")]
-        Q["Query: GetOrderDetails"] --> RS[Read Service]
-        RS --> RDB
-    end
-```
+В простом варианте команда проверяет позиции, сохраняет заказ, возвращает `o-42`. Запрос читает те же зафиксированные данные. Отдельный брокер или read store здесь не нужен.
 
-```csharp
-// Command: изменяет состояние
-public record CreateOrderCommand(string UserId, List<OrderItem> Items);
+В асинхронном варианте Orders публикует `OrderPlaced` через Outbox, проектор обновляет таблицу отчёта. Между этими действиями запрос может увидеть старое состояние:
 
-public class CreateOrderHandler : IRequestHandler<CreateOrderCommand, Guid>
-{
-    public async Task<Guid> Handle(CreateOrderCommand cmd, CancellationToken ct)
-    {
-        var order = Order.Create(cmd.UserId, cmd.Items);
-        await _repository.AddAsync(order, ct);
-        await _eventBus.PublishAsync(new OrderCreatedEvent(order.Id, ...), ct);
-        return order.Id;
-    }
-}
+| Шаг | Write model | Read model |
+|---|---|---|
+| Заказ сохранён | `o-42: AwaitingPayment` | Заказ ещё отсутствует |
+| Проектор обработал событие | Без изменений | Заказ появился |
+| Проектор остановлен | Новые записи принимаются при выбранной политике | Отставание растёт |
 
-// Query: только чтение, из оптимизированного read store
-public record GetOrderDetailsQuery(Guid OrderId);
-
-public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetailsQuery, OrderDetailsDto>
-{
-    public async Task<OrderDetailsDto> Handle(GetOrderDetailsQuery query, CancellationToken ct)
-    {
-        return await _readStore.GetOrderDetailsAsync(query.OrderId, ct); // денормализованная read-модель
-    }
-}
-```
-
-**Eventual Consistency:** между записью команды и обновлением read model есть задержка. UI должен это учитывать — например, показывать оптимистичный UI сразу после команды, не дожидаясь обновления read model.
-
-Когда CQRS уместен: read/write нагрузки сильно отличаются; read model требует данных из нескольких агрегатов; нужна история изменений (в связке с Event Sourcing). Когда не нужен: простые CRUD без сложных запросов — overhead неоправдан.
+UI может показать подтверждённый ответ команды и отдельно статус обновления представления. Повторное создание заказа из-за отсутствия его в read model — ошибка. Метрика возраста проекции помогает отличить нормальную задержку от остановки. [Разделение обработчиков на C#](../../languages/csharp-dotnet/microservices/03-data-patterns.md#cqrs-command-query-responsibility-segregation).
 
 ## Event Sourcing
 
-Вместо хранения текущего состояния хранится **последовательность событий**. Состояние вычисляется воспроизведением событий.
+При Event Sourcing источник истины — последовательность событий, из которой восстанавливается состояние. Для учебного заказа:
 
-```csharp
-public abstract record DomainEvent(Guid AggregateId, DateTimeOffset OccurredAt);
-public record OrderCreated(Guid AggregateId, string UserId, DateTimeOffset OccurredAt) : DomainEvent(AggregateId, OccurredAt);
-public record ItemAdded(Guid AggregateId, string ProductId, int Qty, decimal Price, DateTimeOffset OccurredAt) : DomainEvent(AggregateId, OccurredAt);
-public record OrderPaid(Guid AggregateId, string Method, DateTimeOffset OccurredAt) : DomainEvent(AggregateId, OccurredAt);
-public record OrderCancelled(Guid AggregateId, string Reason, DateTimeOffset OccurredAt) : DomainEvent(AggregateId, OccurredAt);
-
-public class Order
-{
-    public Guid Id { get; private set; }
-    public string UserId { get; private set; } = default!;
-    public List<(string ProductId, int Qty, decimal Price)> Items { get; private set; } = new();
-    public OrderStatus Status { get; private set; }
-    public decimal Total => Items.Sum(i => i.Price * i.Qty);
-
-    private readonly List<DomainEvent> _uncommittedEvents = new();
-    public IReadOnlyList<DomainEvent> UncommittedEvents => _uncommittedEvents;
-
-    private void Apply(DomainEvent @event) // применение события к состоянию
-    {
-        switch (@event)
-        {
-            case OrderCreated e:
-                Id = e.AggregateId; UserId = e.UserId; Status = OrderStatus.Pending;
-                break;
-            case ItemAdded e:
-                Items.Add((e.ProductId, e.Qty, e.Price));
-                break;
-            case OrderPaid:
-                Status = OrderStatus.Paid;
-                break;
-            case OrderCancelled:
-                Status = OrderStatus.Cancelled;
-                break;
-        }
-    }
-
-    public static Order Create(Guid id, string userId) // бизнес-метод: создаёт событие + применяет
-    {
-        var order = new Order();
-        var evt = new OrderCreated(id, userId, DateTimeOffset.UtcNow);
-        order.Apply(evt);
-        order._uncommittedEvents.Add(evt);
-        return order;
-    }
-
-    public void AddItem(string productId, int qty, decimal price)
-    {
-        if (Status != OrderStatus.Pending)
-            throw new InvalidOperationException("Cannot add items to non-pending order");
-
-        var evt = new ItemAdded(Id, productId, qty, price, DateTimeOffset.UtcNow);
-        Apply(evt);
-        _uncommittedEvents.Add(evt);
-    }
-
-    public static Order Rehydrate(IEnumerable<DomainEvent> history) // восстановление из событий (replay)
-    {
-        var order = new Order();
-        foreach (var @event in history) order.Apply(@event);
-        return order;
-    }
-}
+```text
+version 1: OrderOpened(orderId=o-42)
+version 2: ItemAdded(sku=book-7, quantity=2, unitPriceMinor=1200)
+version 3: OrderPaid(paymentId=p-9)
 ```
 
-Snapshot — чтобы не воспроизводить весь лог с начала, периодически сохраняй снапшот состояния:
+После воспроизведения этих записей заказ содержит две книги и статус Paid. Чтобы изменить состояние, добавляется новое допустимое событие. Нельзя при replay снова списывать платёж или отправлять письмо: восстановление состояния должно быть отделено от внешних действий.
 
-```csharp
-public async Task<Order> LoadAsync(Guid id, CancellationToken ct)
-{
-    var snapshot = await _snapshotStore.GetLatestAsync(id, ct);
-    var fromVersion = snapshot?.Version ?? 0;
+Два обработчика могут загрузить версию 2. Если оба записывают продолжение, хранилище должно проверять ожидаемую версию потока, чтобы конфликт был обнаружен. Проигравший перечитывает состояние и заново проверяет бизнес-условия, а не слепо повторяет старое решение.
 
-    var events = await _eventStore.LoadAsync(id, fromVersion, ct);
+Snapshot хранит состояние на известной версии. Снимок на версии 2 плюс событие 3 дают тот же результат, что весь поток. Нужны правила версионирования снимков и событий, проверки восстановления и резервирования истории. Snapshot ускоряет загрузку, но не заменяет источник истины.
 
-    var order = snapshot is not null ? snapshot.Restore<Order>() : new Order();
-
-    foreach (var @event in events)
-        order.Apply(@event); // только события после снапшота
-
-    return order;
-}
-```
-
-Преимущества: полный audit trail (кто, что, когда изменил), temporal queries (состояние на любой момент времени), replay для новых проекций, естественная интеграция с Event-Driven Architecture.
-
-Недостатки: сложность (нужен event store, projections, снапшоты), eventual consistency в read model, нет простого `UPDATE SET` — любое изменение состояния идёт через новое событие.
+Затраты: поддержка старых схем событий, восстановление проекций, обработка конфликтов и политика хранения чувствительных данных. Обычный CRUD часто проще, если история и восстановление не являются требованиями. [Replay и граница хранилища на C#](../../languages/csharp-dotnet/microservices/03-data-patterns.md#event-sourcing).
 
 ## Подводные камни
 
-- Прямой доступ одного сервиса к БД другого «чтобы не тащить лишний API-вызов» — разрушает главную гарантию Database per Service и превращает систему в Distributed Monolith (см. [09-antipatterns.md](09-antipatterns.md)).
-- CQRS без реальной причины (read/write не отличаются по нагрузке) — двойной набор моделей и синхронизация между ними без окупаемости сложности.
-- Event Sourcing, в котором забыли про snapshot — воспроизведение истории из тысяч событий на каждую загрузку агрегата убивает производительность.
-- Смешение Event Sourcing событий с интеграционными событиями для других сервисов — доменные события агрегата (детальные, версионируемые вместе с моделью) и публичные интеграционные события (стабильный контракт для внешних consumer'ов) должны быть разными объектами.
+Не называй журнал технических логов event store: логи могут теряться, фильтроваться и не содержать достаточно данных для восстановления. Не смешивай бизнес-событие в потоке агрегата и интеграционное сообщение: у них могут быть разные схемы и сроки хранения. Повторный запуск проектора должен учитывать уже применённые события.
 
 ## См. также
 
-- [Архитектурные парадигмы](01-architecture-paradigms.md) — Bounded Context как единица владения данными
-- [Saga и Outbox](05-saga-outbox.md) — согласованность между Database per Service
-- [Антипаттерны](09-antipatterns.md)
+- [Saga и Outbox](05-saga-outbox.md) — транзакционная публикация и дубликаты.
+- [Observability](07-observability.md) — отставание проекций и диагностика.
+
+---
+
+← [Коммуникация между сервисами](02-communication.md) · [Оглавление раздела](README.md) · [Отказоустойчивость](04-reliability.md) →

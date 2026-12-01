@@ -1,21 +1,24 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [TPL & Parallel](README.md) → Task.Run и управление Task'ами
+
 # Task.Run и управление Task'ами
 
 > Task.Run — правильный способ запустить CPU-bound работу на ThreadPool. Всё остальное — частные случаи.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
+
 - [Task.Run изнутри](#taskrun-изнутри)
 - [Task.Run vs Task.Factory.StartNew](#taskrun-vs-taskfactorystartnew)
 - [TaskCreationOptions](#taskcreationoptions)
-- [ContinueWith и его проблемы](#continuewith)
+- [ContinueWith](#continuewith)
 - [Parent/Child tasks](#parentchild-tasks)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Task.Run изнутри
 
-`Task.Run` ставит делегат в **глобальную очередь** ThreadPool. Первый свободный worker-поток его подхватит.
+`Task.Run` планирует делегат на TaskScheduler.Default. Выбор очереди и потока — деталь реализации, а не FIFO-контракт.
 
 ```csharp
 Task<double> task = Task.Run(() =>
@@ -278,7 +281,7 @@ parent.Wait(); // завершится сразу, не ждёт дочерню�
 
 ## Подводные камни
 
-**Task.Run для I/O-bound в библиотеке** — антипаттерн. Caller думает, что это async I/O, а на деле поток пула заблокирован. В ASP.NET хуже синхронного вызова: занимаются два потока (текущий ждёт, второй считает).
+**Task.Run для I/O-bound в библиотеке** — антипаттерн. Caller думает, что это async I/O, а на деле поток пула заблокирован. В ASP.NET хуже синхронного вызова: caller при незавершённом await освобождается, но добавляется планирование работы в тот же пул.
 
 **Забытый `await` на Task.Run** — Task запустится, но результат и исключения потеряются. Компилятор даёт предупреждение CS4014, но не ошибку.
 
@@ -291,3 +294,7 @@ parent.Wait(); // завершится сразу, не ждёт дочерню�
 - [01-concurrency-vs-parallelism.md](01-concurrency-vs-parallelism.md) — когда Task.Run нужен, а когда async/await
 - [03-parallel.md](03-parallel.md) — Parallel.* для коллекций (эффективнее Task.Run в цикле)
 - [07-problems.md](07-problems.md) — thread starvation при смешивании Task.Run и блокирующего кода
+
+---
+
+← [Concurrency, Parallelism, Asynchrony](01-concurrency-vs-parallelism.md) · [Оглавление раздела](README.md) · [Parallel.*](03-parallel.md) →

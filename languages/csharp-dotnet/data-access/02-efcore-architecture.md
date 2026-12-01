@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [EF Core + LINQ: доступ к данным в .NET](README.md) → EF Core: DbContext, Change Tracker, SaveChanges
+
 # EF Core: DbContext, Change Tracker, SaveChanges
 
 > DbContext — это Unit of Work + Repository в одном. Change Tracker — мозг, который знает, что изменилось. SaveChanges — транзакция, которая сбрасывает накопленные изменения в БД одним пакетом.
 
+Рамка примеров: EF Core8/.NET8; Npgsql8 и PostgreSQL16 там, где используется UseNpgsql. SQL и планы зависят от provider. Блоки с опущенной моделью/регистрациями самостоятельным приложением не являются.
+
 ## Содержание
+
 - [DbContext: архитектура](#dbcontext-архитектура)
 - [IDbContextFactory: параллельное использование](#idbcontextfactory-параллельное-использование)
 - [DbSet как IQueryable-провайдер](#dbset-как-iqueryable-провайдер)
@@ -11,9 +16,8 @@
 - [SaveChanges: внутренний pipeline](#savechanges-внутренний-pipeline)
 - [Управление соединением](#управление-соединением)
 - [Подводные камни](#подводные-камни)
+- [Границы сохранения](#границы-сохранения)
 - [См. также](#см-также)
-
----
 
 ## DbContext: архитектура
 
@@ -45,11 +49,10 @@ public class AppDbContext : DbContext
 // DI registration
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString)
-           .EnableSensitiveDataLogging()   // dev only
            .LogTo(Console.WriteLine, LogLevel.Information));
 ```
 
-`DbContext` — **не потокобезопасен**. Один экземпляр нельзя использовать из нескольких потоков одновременно. В ASP.NET Core он регистрируется как `Scoped` — по одному экземпляру на HTTP-запрос.
+`DbContext` — **не потокобезопасен**. Один экземпляр нельзя использовать для перекрывающихся операций, даже если async-вызовы начаты на одном потоке; ожидай каждый вызов либо выделяй отдельный контекст. В ASP.NET Core он регистрируется как `Scoped` — по одному экземпляру на HTTP-запрос.
 
 ---
 
@@ -119,7 +122,7 @@ var orders = await query.ToListAsync();
 
 ## Change Tracker: snapshot vs notification
 
-Change Tracker отслеживает состояние всех загруженных сущностей, чтобы `SaveChanges()` мог сгенерировать только нужные SQL-команды.
+Change Tracker отслеживает прикреплённые сущности; NoTracking и keyless результаты не включаются. Он хранит состояние tracked-сущностей, чтобы `SaveChanges()` мог сгенерировать только нужные SQL-команды.
 
 ```mermaid
 graph TD
@@ -151,7 +154,7 @@ await dbContext.SaveChangesAsync();
 // Только изменённые поля, не все!
 ```
 
-**Notification tracking** — альтернатива для высоконагруженных сценариев. Сущность реализует `INotifyPropertyChanged`, Change Tracker подписывается на события. Нет нужды обходить все свойства при `DetectChanges()`.
+**Notification tracking** требует явной HasChangeTrackingStrategy. ChangedNotifications с INotifyPropertyChanged сохраняет snapshot; ChangingAndChangedNotifications требует также INotifyPropertyChanging и полных уведомлений всех свойств/навигаций. Следующий сокращённый класс показывает лишь событие; без конфигурации стратегии EF не переключается на notifications автоматически.
 
 ```csharp
 // Notification tracking — сущность сама уведомляет об изменениях
@@ -338,9 +341,10 @@ catch
 
 **DbContext как Singleton.** Если зарегистрировать `DbContext` как `Singleton` — он будет шариться между всеми запросами. Change Tracker накопит сущности от всех пользователей, не потокобезопасен, память будет расти. Всегда `Scoped`.
 
-**DetectChanges — дорогая операция при большом числе сущностей.** Если в `DbContext` зарегистрировано 10 000 сущностей, каждый вызов `Add()` или `Remove()` триггерит `DetectChanges()`. Для bulk-операций используй `ChangeTracker.AutoDetectChangesEnabled = false` и вызывай `DetectChanges()` вручную.
+**DetectChanges** может быть дорог при большом tracked-графе; сначала измеряют. В отличие от EF6, EF Core Add/Remove сами не запускают полный DetectChanges. Отключая auto-detection, нужно сохранить корректность обнаружения изменений и восстановить предыдущее значение настройки.
 
 ```csharp
+var previousAutoDetect = dbContext.ChangeTracker.AutoDetectChangesEnabled;
 dbContext.ChangeTracker.AutoDetectChangesEnabled = false;
 try
 {
@@ -352,7 +356,7 @@ try
 }
 finally
 {
-    dbContext.ChangeTracker.AutoDetectChangesEnabled = true;
+    dbContext.ChangeTracker.AutoDetectChangesEnabled = previousAutoDetect;
 }
 ```
 
@@ -371,8 +375,16 @@ dbContext.Entry(order).Property(o => o.Status).IsModified = true;
 
 ---
 
+## Границы сохранения
+
+Диаграмма внутренних стадий — концептуальная модель, не контракт конкретных классов EF. SaveChanges для relational provider обычно использует транзакцию, но не обещает один SQL/batch. ExecuteUpdate/Delete выполняются сразу, обходят tracker и не обновляют уже загруженные объекты; несколько вызовов не получают общую транзакцию автоматически. Не смешивай устаревшее tracked-состояние с такими обновлениями без reload/нового контекста.
+
 ## См. также
 
 - [01-linq-core.md](01-linq-core.md) — IEnumerable vs IQueryable, Expression Trees
 - [03-efcore-queries.md](03-efcore-queries.md) — LINQ→SQL трансляция, Include, загрузка связей
 - [04-projection-notracking.md](04-projection-notracking.md) — AsNoTracking, отключение Change Tracker
+
+---
+
+← [LINQ: IEnumerable, IQueryable, Expression Trees, Deferred Execution](01-linq-core.md) · [Оглавление раздела](README.md) · [EF Core: трансляция LINQ в SQL, Include, загрузка связей](03-efcore-queries.md) →

@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [EF Core + LINQ: доступ к данным в .NET](README.md) → LINQ: IEnumerable, IQueryable, Expression Trees, Deferred Execution
+
 # LINQ: IEnumerable, IQueryable, Expression Trees, Deferred Execution
 
 > LINQ — это не просто синтаксический сахар. IEnumerable и IQueryable — принципиально разные механизмы. Понять разницу значит понять, почему одна строка LINQ уходит в БД, а другая тащит весь датасет в память.
 
+Рамка примеров: EF Core8/.NET8; Npgsql8 и PostgreSQL16 там, где используется UseNpgsql. SQL и планы зависят от provider. Блоки с опущенной моделью/регистрациями самостоятельным приложением не являются.
+
 ## Содержание
+
 - [Query vs Method Syntax](#query-vs-method-syntax)
 - [IEnumerable vs IQueryable](#ienumerable-vs-iqueryable)
 - [Expression Trees](#expression-trees)
@@ -12,11 +17,9 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Query vs Method Syntax
 
-Оба синтаксиса компилятор превращает в идентичный IL. Query syntax — синтаксический сахар над method syntax.
+Query syntax по правилам C# преобразуется в вызовы query-методов; это не обещание идентичного IL для произвольных записей. join … into выражает GroupJoin.
 
 ```csharp
 // Query syntax — ближе к SQL
@@ -33,7 +36,7 @@ var result = orders
     .Select(o => new { o.Id, o.Total });
 ```
 
-Query syntax не поддерживает часть операторов (`GroupJoin`, `Zip`, `SkipWhile`, `TakeWhile`). В реальных проектах method syntax встречается чаще.
+Query syntax не поддерживает часть операторов (например, Zip, SkipWhile, TakeWhile). В реальных проектах method syntax встречается чаще.
 
 ---
 
@@ -205,8 +208,8 @@ graph LR
 | Тип | Операторы |
 |-----|-----------|
 | **Streaming** | `Where`, `Select`, `Take`, `Skip`, `SelectMany`, `Cast`, `OfType` |
-| **Buffering (partial)** | `OrderBy` / `ThenBy` — нужно видеть все элементы для сортировки |
-| **Buffering (full)** | `GroupBy`, `Reverse`, `ToList`, `ToArray`, `ToDictionary`, `Distinct` |
+| **Нестриминговые** | OrderBy/ThenBy требуют входные элементы для упорядоченного результата |
+| **Buffering (full)** | `GroupBy`, `Reverse`, `ToList`, `ToArray`, `ToDictionary` |
 
 ```csharp
 // Streaming — Where обрабатывает элементы по одному, не буферизует
@@ -224,7 +227,7 @@ var sorted = Enumerable.Range(1, 1_000_000).OrderBy(x => x);
 // Всё 1 000 000 элементов материализуются в памяти при первом доступе
 ```
 
-Для `IQueryable` (EF Core) это разграничение не так критично — всё равно SQL выполняется одним запросом. Для `IEnumerable` (in-memory LINQ) — важно при работе с большими коллекциями.
+Distinct в LINQ to Objects отдаёт найденные новые элементы постепенно, сохраняя множество уже встреченных значений. Join обычно буферизует inner. IQueryable определяется provider: это может быть и LINQ to Objects через AsQueryable. EF может стримить либо буферизовать результаты и выполнять split queries; ToList в любом случае материализует результат. IEnumerable сам по себе не означает данные в памяти: итератор может выполнять I/O.
 
 ---
 
@@ -316,3 +319,7 @@ var orders = dbContext.Orders
 
 - [02-efcore-architecture.md](02-efcore-architecture.md) — DbContext, Change Tracker, как IQueryable связывается с EF
 - [03-efcore-queries.md](03-efcore-queries.md) — LINQ→SQL трансляция, Include, клиентское вычисление
+
+---
+
+[Оглавление раздела](README.md) · [EF Core: DbContext, Change Tracker, SaveChanges](02-efcore-architecture.md) →

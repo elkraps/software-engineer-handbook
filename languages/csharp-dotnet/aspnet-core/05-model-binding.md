@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [ASP.NET Core Pipeline](README.md) → Model Binding и Validation
+
 # Model Binding и Validation
 
 > Model Binding превращает сырые данные запроса (строки, байты) в типизированные объекты C#. Validation проверяет, что эти объекты соответствуют бизнес-правилам.
 
+Рамка примеров: ASP.NET Core/.NET8, C#12. Независимые блоки с опущенными моделями/регистрациями не являются целым приложением. Более новые defaults не переносятся на эту версию без проверки.
+
 ## Содержание
+
 - [Источники привязки](#источники-привязки)
 - [Как работает Model Binding внутри](#как-работает-model-binding-внутри)
 - [Правила по умолчанию для ApiController](#правила-по-умолчанию-для-apicontroller)
@@ -11,8 +16,6 @@
 - [FluentValidation](#fluentvalidation)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Источники привязки
 
@@ -54,7 +57,7 @@ graph TD
     V -->|Invalid| BR[400 Bad Request + errors]
 ```
 
-Цепочка провайдеров в порядке приоритета:
+Упрощённый перечень участников: ModelBinderProvider и ValueProviderFactory — разные уровни, их нельзя считать одним точным упорядоченным списком:
 1. `FormFileModelBinderProvider` — `IFormFile`, `IFormFileCollection`
 2. `FormCollectionModelBinderProvider` — `IFormCollection`
 3. `BodyModelBinderProvider` — параметры с `[FromBody]`
@@ -71,7 +74,7 @@ Binding происходит **до** вызова action — если тип н
 
 С атрибутом `[ApiController]` на контроллере:
 
-- Сложные типы (классы, record) → `[FromBody]` (JSON-десериализация).
+- Сложный тип обычно выводится как body, но зарегистрированный в DI тип может быть выведен как service; явный атрибут и настройки меняют inference.
 - Простые типы (`int`, `string`, `Guid`) → `[FromRoute]` если имя совпадает с сегментом шаблона, иначе `[FromQuery]`.
 - `IFormFile` → `[FromForm]` всегда.
 - Если `ModelState.IsValid == false` → `400 Bad Request` с `ValidationProblemDetails` **автоматически**, без проверки вручную.
@@ -227,7 +230,8 @@ public record PriceRequest
 
 Установка:
 ```bash
-dotnet add package FluentValidation.AspNetCore
+dotnet add package FluentValidation
+dotnet add package FluentValidation.DependencyInjectionExtensions
 ```
 
 ```csharp
@@ -263,7 +267,7 @@ public class CreateProductRequestValidator : AbstractValidator<CreateProductRequ
 }
 
 // Регистрация
-builder.Services.AddFluentValidationAutoValidation();
+// Invoke ValidateAsync explicitly: legacy MVC auto-validation is synchronous.
 builder.Services.AddValidatorsFromAssemblyContaining<CreateProductRequestValidator>();
 ```
 
@@ -301,7 +305,7 @@ app.MapPost("/products", async (
 
 **Null vs отсутствие в ModelState.** Если поле `[Required]` отсутствует в JSON вообще — ошибка `Required`. Если поле присутствует со значением `null` — тоже ошибка `Required`. Если хочешь разрешить `null`, убери `[Required]` и сделай тип nullable.
 
-**FluentValidation + `[ApiController]` — конфликт AutoValidation.** `AddFluentValidationAutoValidation()` заменяет стандартную проверку `ModelState`. Если одновременно используются DataAnnotations на одном DTO и FluentValidation — поведение может быть неожиданным. Выбери один подход.
+**FluentValidation async rules:** legacy MVC auto-validation не выполняет MustAsync корректно и больше не рекомендуется документацией. Для приведённых правил нужен явный ValidateAsync с токеном; DataAnnotations и ModelState не заменяются автоматически регистрацией validator.
 
 **Binding не выбрасывает исключение — он пишет в `ModelState`.** Ошибки привязки (`int id = "abc"`) не бросают исключение из метода — они записываются в `ModelState.Errors`. Без `[ApiController]` их надо проверять вручную.
 
@@ -312,3 +316,7 @@ app.MapPost("/products", async (
 - [04-routing.md](04-routing.md) — параметры маршрута как источник привязки
 - [06-exception-handling.md](06-exception-handling.md) — обработка ошибок валидации через Problem Details
 - [10-filters.md](10-filters.md) — `IActionFilter` для валидации до вызова action
+
+---
+
+← [Routing](04-routing.md) · [Оглавление раздела](README.md) · [Exception Handling](06-exception-handling.md) →

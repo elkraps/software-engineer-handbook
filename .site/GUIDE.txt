@@ -1,0 +1,39 @@
+Handbook website
+================
+
+Requires Python 3.14 for the CI-matched environment.
+From the repository root:
+
+  python3 -m venv .site/.venv
+  .site/.venv/bin/python -m pip install -r .site/requirements.lock
+  .site/.venv/bin/python .site/build.py --site-url http://127.0.0.1:8000/
+  .site/.venv/bin/python -m http.server 8000 --bind 127.0.0.1 --directory .site/.build/site
+
+Open http://127.0.0.1:8000/. Rebuild after editing Markdown.
+Stop the local server with Ctrl+C. Build artifacts and the local environment
+are ignored by Git. On Windows use .site/.venv/Scripts/python.exe.
+
+Production URL: https://elkraps.github.io/software-engineer-handbook/
+Build with the production URL: python .site/build.py
+
+The build validates Markdown, generates navigation and a disposable README-to-index
+projection, builds Zensical in strict mode, checks local HTML links/assets/anchors
+(including the project URL prefix), and verifies source hashes are unchanged.
+Original Markdown remains readable in GitHub. Only the public content directories
+and root README become pages; .site, .github, scripts and tests are not site content.
+Generated output is .site/.build/site; only this folder is uploaded to Pages.
+
+GitHub Actions:
+- Pull requests to main run tests and build, without deploying.
+- Pushes to main and manual runs on main build and deploy via github-pages.
+- Repository Settings > Pages must use GitHub Actions as the source.
+- A new workflow starts only after its commit is pushed to GitHub.
+
+Checks:
+  python -B -m unittest discover -s tests -v
+  python -B -m unittest discover -s .site -p 'test_*.py' -v
+  python scripts/validate_handbook.py
+
+External resources, including the theme's Mermaid runtime and the existing badge,
+can require network access. A successful build does not prove every diagram parses
+or every external website is available. Private drafts are never a build input.

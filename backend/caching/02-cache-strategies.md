@@ -1,12 +1,21 @@
+[Главная](../../README.md) → [Backend](../README.md) → [Кеширование](README.md) → Стратегии кеширования
+
 # Стратегии кеширования
 
 > Cache-aside, read-through, write-through, write-behind и refresh-ahead.
 
 ## Содержание
 
+- [Порядок работы cache-aside](#порядок-работы-cache-aside)
 - [Стратегии](#стратегии)
+- [Псевдокод cache-aside и контракт отказа](#псевдокод-cache-aside-и-контракт-отказа)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
+- [Реализация](#реализация)
+
+## Порядок работы cache-aside
+
+Чтение сначала проверяет кеш. При промахе приложение читает источник, записывает значение с TTL и возвращает его. Изменение сначала фиксируется в основном хранилище, затем инициирует инвалидацию. Это не делает два хранилища атомарными: гонки и сбои требуют отдельного анализа консистентности.
 
 ## Стратегии
 
@@ -32,32 +41,8 @@ sequenceDiagram
     Cache-->>App: HIT → return data (no DB call)
 ```
 
-```csharp
-public async Task<Product?> GetProductAsync(int id, CancellationToken ct)
-{
-    var key = $"product:{id}";
-
-    // 1. Пробуем кеш
-    var cached = await _cache.GetStringAsync(key, ct);
-    if (cached is not null)
-        return JsonSerializer.Deserialize<Product>(cached);
-
-    // 2. Miss → БД
-    var product = await _db.Products.FindAsync(new object[] { id }, ct);
-    if (product is null) return null;
-
-    // 3. Кладём в кеш
-    await _cache.SetStringAsync(key,
-        JsonSerializer.Serialize(product),
-        new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5) },
-        ct);
-
-    return product;
-}
-```
-
 **Плюсы:** простота, кешируется только то, что реально запрашивается.
-**Минусы:** первый запрос всегда медленный (cold start), риск stampede при одновременных miss.
+**Минусы:** промах включает стоимость загрузки из источника, риск stampede при одновременных miss.
 
 ### Read-Through
 
@@ -77,14 +62,12 @@ sequenceDiagram
     Cache-->>App: return data
 ```
 
-Реализуется через кастомный адаптер или библиотеки (CacheCow, Polly с Cache Policy). Read-through можно реализовать адаптером, вызывающим фабрику загрузки; наличие соответствующего API зависит от библиотеки и версии.
-
 **Плюсы:** логика кеширования скрыта от приложения.
 **Минусы:** сложнее настроить, кеш должен знать о схеме данных.
 
 ### Write-Through
 
-Запись происходит одновременно в кеш и в БД (синхронно).
+Операция ждёт синхронного пути записи в источник и обновления кеша; это не обязательно общая атомарная транзакция.
 
 ```mermaid
 sequenceDiagram
@@ -96,22 +79,6 @@ sequenceDiagram
     Cache->>DB: UPDATE products (синхронно)
     DB-->>Cache: OK
     Cache-->>App: OK
-```
-
-```csharp
-public async Task UpdateProductAsync(Product product, CancellationToken ct)
-{
-    // Запись в БД
-    _db.Products.Update(product);
-    await _db.SaveChangesAsync(ct);
-
-    // Синхронно обновляем кеш
-    var key = $"product:{product.Id}";
-    await _cache.SetStringAsync(key,
-        JsonSerializer.Serialize(product),
-        new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5) },
-        ct);
-}
 ```
 
 **Плюсы:** после успешной синхронной записи кеш содержит новое значение. Частичный сбой и конкурентные записи всё равно требуют обработки.
@@ -140,7 +107,7 @@ TTL=10 мин, refresh threshold=80%
 → Вероятность miss уменьшается, если фоновое обновление успело завершиться
 ```
 
-**Плюсы:** нет cold miss, актуальные данные.
+**Плюсы:** уменьшает вероятность miss, если refresh своевременен; актуальность зависит от источника и протокола обновления.
 **Минусы:** сложность определения "популярных" ключей, лишние обращения к БД.
 
 ### Сравнение стратегий
@@ -151,9 +118,23 @@ TTL=10 мин, refresh threshold=80%
 | Read-Through | Высокий на miss | Стандартный | Через TTL | Средняя |
 | Write-Through | Низкий | Высокий | После успешной записи | Средняя |
 | Write-Behind | Низкий | Минимальный | Задержка | Высокая |
-| Refresh-Ahead | Минимальный | Стандартный | Почти всегда | Высокая |
+| Refresh-Ahead | Низкий при успешном refresh | Зависит от реализации | Зависит от обновления | Высокая |
 
-В примере `UpdateProductAsync` БД и кеш обновляются последовательно, без общей транзакции. Если запись в кеш упадёт после commit БД, значения разойдутся. Это упрощённая иллюстрация, а не гарантия согласованности.
+В [примере .NET](../../languages/csharp-dotnet/caching/02-cache-strategies.md) БД и кеш обновляются последовательно, без общей транзакции. Если запись в кеш упадёт после commit БД, значения разойдутся. Это упрощённая иллюстрация, а не гарантия согласованности.
+
+## Псевдокод cache-aside и контракт отказа
+
+```text
+read(key):
+  if a valid cached value exists: return it
+  sourceValue = load from the authoritative store
+  cache sourceValue with a bounded lifetime
+  return sourceValue
+```
+
+Это псевдокод, не полная конкурентная реализация. Между miss и заполнением другой запрос может изменить источник. Отдельно решаются coalescing, negative caching, ключи авторизации и отказ записи в кеш.
+
+Если кеш недоступен, допустим ли обход к БД? Для некритичного каталога можно продолжить с ограничением конкурентных загрузок. Для механизма, где Redis хранит единственное подтверждение принятой записи, потеря Redis уже имеет другой смысл: это не просто необязательная оптимизация. Выбор cache-aside не задаёт универсальную политику ошибок. [Реализации .NET](../../languages/csharp-dotnet/caching/02-cache-strategies.md#стратегии).
 
 ## Подводные камни
 
@@ -161,6 +142,14 @@ TTL=10 мин, refresh threshold=80%
 
 ## См. также
 
-- [Инвалидация и консистентность](07-invalidation-consistency.md)
-- [Stampede, penetration, avalanche и hot key](08-cache-problems.md)
+- [Инвалидация и консистентность](06-invalidation-consistency.md)
+- [Stampede, penetration, avalanche и hot key](07-cache-problems.md)
 - [Оглавление раздела](README.md)
+
+## Реализация
+
+[Примеры на C#/.NET](../../languages/csharp-dotnet/caching/02-cache-strategies.md).
+
+---
+
+← [Уровни кеширования](01-cache-levels.md) · [Оглавление раздела](README.md) · [TTL и вытеснение](03-expiration-eviction.md) →

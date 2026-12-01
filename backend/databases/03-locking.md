@@ -1,17 +1,20 @@
+[Главная](../../README.md) → [Backend](../README.md) → [Database Internals](README.md) → Pessimistic и Optimistic Locking
+
 # Pessimistic и Optimistic Locking
 
 > MVCC защищает от конкуренции при чтении. Но когда нужно «прочитать — решить — записать» атомарно, нужны явные блокировки или версионирование.
 
 ## Содержание
+
 - [Pessimistic Locking](#pessimistic-locking)
+- [Границы блокировки](#границы-блокировки)
 - [Режимы строчных блокировок](#режимы-строчных-блокировок)
 - [Deadlock](#deadlock)
 - [Optimistic Locking](#optimistic-locking)
 - [Pessimistic vs Optimistic — выбор](#pessimistic-vs-optimistic--выбор)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
+- [Реализация](#реализация)
 
 ## Pessimistic Locking
 
@@ -59,20 +62,26 @@ SELECT * FROM products WHERE id = 1 FOR UPDATE NOWAIT;
 
 ---
 
+## Границы блокировки
+
+Обычный SELECT не блокируется строчным FOR UPDATE: MVCC позволяет ему прочитать подходящую версию. Конкурирующий писатель или блокирующее чтение той же строки ждёт. После COMMIT блокировка исчезает; чтение и последующее решение должны находиться внутри одной транзакции.
+
+SKIP LOCKED подходит для выдачи задач воркерам, но намеренно даёт неполный набор. Если пропущенную строку считать отсутствующим товаром или свободным лимитом, бизнес-правило окажется нарушено. После выбора задачи фиксируют её захват в той же транзакции, а долгую обработку выносят за её пределы.
+
 ## Режимы строчных блокировок
 
 | Режим | Конфликтует с | Когда использовать |
 |-------|--------------|-------------------|
-| `FOR KEY SHARE` | `FOR UPDATE`, `FOR NO KEY UPDATE` | FK-проверки (автоматически PostgreSQL) |
+| `FOR KEY SHARE` | `FOR UPDATE` | FK-проверки (автоматически PostgreSQL) |
 | `FOR SHARE` | `FOR UPDATE`, `FOR NO KEY UPDATE` | Защитить строку от изменения, но не от читателей |
-| `FOR NO KEY UPDATE` | `FOR SHARE`, `FOR KEY SHARE`, `FOR NO KEY UPDATE` | UPDATE без изменения ключа |
+| `FOR NO KEY UPDATE` | `FOR SHARE`, `FOR NO KEY UPDATE`, `FOR UPDATE` | UPDATE без изменения ключа |
 | `FOR UPDATE` | Все режимы | Полная эксклюзивная блокировка |
 
 ```mermaid
 graph LR
     KS["FOR KEY SHARE"] -->|"не конфликтует"| S["FOR SHARE"]
     S -->|"не конфликтует"| KS
-    KS -->|"⚠️ конфликтует"| NKU["FOR NO KEY UPDATE"]
+    KS -->|"не конфликтует"| NKU["FOR NO KEY UPDATE"]
     KS -->|"⚠️ конфликтует"| U["FOR UPDATE"]
     S -->|"⚠️ конфликтует"| NKU
     S -->|"⚠️ конфликтует"| U
@@ -103,6 +112,7 @@ sequenceDiagram
 ```
 
 PostgreSQL автоматически обнаруживает deadlock через анализ графа ожидания и откатывает одну из транзакций с ошибкой:
+
 ```
 ERROR: deadlock detected
 DETAIL: Process 12345 waits for ShareLock on transaction 67890;
@@ -113,13 +123,13 @@ HINT: See server log for query details.
 **Профилактика deadlock:**
 - Всегда блокировать строки в одном и том же порядке (например, по возрастанию `id`)
 - Минимизировать время между блокировкой и `COMMIT`
-- Использовать `NOWAIT` + retry вместо ожидания
+- Выбирать ограниченное ожидание или `NOWAIT` по контракту; повторять транзакцию целиком после deadlock, не скрывая исчерпание попыток.
 
 ---
 
 ## Optimistic Locking
 
-Предполагает, что конфликты **редки** — блокировок нет. При записи проверяется, не изменилась ли строка с момента чтения.
+Предполагает, что конфликты **редки** — между чтением и записью не удерживается предварительная блокировка. Сам UPDATE берёт блокировки. При записи проверяется, не изменилась ли строка с момента чтения.
 
 ### Паттерн с version-колонкой
 
@@ -137,45 +147,9 @@ WHERE id = 1 AND version = 5;
 -- → UPDATE затронул 0 строк → приложение знает о конфликте и повторяет
 ```
 
-### EF Core — встроенная поддержка
+### Конфликт конкурентных изменений
 
-```csharp
-public class Product
-{
-    public int Id { get; set; }
-    public string Name { get; set; } = default!;
-    public decimal Price { get; set; }
-
-    // SQL Server: rowversion (timestamp)
-    // PostgreSQL: xmin (через Npgsql, или вручную через [ConcurrencyCheck])
-    [Timestamp]
-    public byte[] RowVersion { get; set; } = default!;
-}
-```
-
-```csharp
-// EF Core автоматически добавляет WHERE RowVersion = @original в UPDATE
-// При конфликте бросает DbUpdateConcurrencyException
-try
-{
-    await context.SaveChangesAsync();
-}
-catch (DbUpdateConcurrencyException ex)
-{
-    var entry = ex.Entries.Single();
-    var dbValues = await entry.GetDatabaseValuesAsync();
-
-    if (dbValues == null)
-    {
-        // Строка удалена другим пользователем
-        throw new InvalidOperationException("Record was deleted by another user.");
-    }
-
-    // Обновить original values и попробовать снова
-    entry.OriginalValues.SetValues(dbValues);
-    await context.SaveChangesAsync();  // retry
-}
-```
+Обновление с проверкой версии должно атомарно сравнить исходный токен и изменить строку. Если ни одна строка не обновлена, приложение решает: отклонить изменение, перечитать данные или выполнить явное слияние. Повтор без анализа может затереть чужое изменение.
 
 ```mermaid
 sequenceDiagram
@@ -197,10 +171,10 @@ sequenceDiagram
 | Критерий | Pessimistic | Optimistic |
 |---------|:----------:|:---------:|
 | Уровень конкуренции | Высокий | Низкий |
-| Риск deadlock | Есть | Нет |
-| Риск retry storm | Нет | Есть при высокой нагрузке |
+| Риск deadlock | Есть | Возможен при записях нескольких строк |
+| Повторы при конфликте | Возможны после deadlock/timeout | Возможны после несовпадения версии |
 | Производительность при конкуренции | Ниже (ожидание) | Ниже (retry) |
-| Производительность без конкуренции | Нормальная | Выше (нет блокировок) |
+| Производительность без конкуренции | Нормальная | Может быть выше: нет предварительного удержания lock |
 | Сложность кода | Меньше | Больше (retry-логика) |
 
 **Pessimistic — когда:** финансовые операции, инвентарь (остатки товаров), очереди задач с конкурирующими воркерами.
@@ -213,15 +187,7 @@ sequenceDiagram
 
 **Долгие блокировки при pessimistic locking** — если транзакция держит `FOR UPDATE` и выполняет медленную операцию (HTTP-запрос, вычисления), все конкурирующие транзакции ждут. Никогда не делай внешних вызовов внутри транзакции с блокировкой.
 
-**Optimistic locking + высокая конкуренция = retry storm** — если 100 транзакций одновременно читают и пытаются обновить одну запись, 99 получат конфликт. Retry экспоненциально усугубляет нагрузку. В таком сценарии нужен pessimistic locking.
-
-**`[Timestamp]` в EF Core vs PostgreSQL xmin** — `[Timestamp]` работает из коробки в SQL Server. В PostgreSQL правильный способ — пакет `Npgsql.EntityFrameworkCore.PostgreSQL` с `UseXminAsConcurrencyToken()`:
-
-```csharp
-modelBuilder.Entity<Product>()
-    .UseXminAsConcurrencyToken();
-// Npgsql использует системное поле xmin строки как токен конкурентности
-```
+**Optimistic locking + высокая конкуренция = retry storm** — если 100 транзакций одновременно читают и пытаются обновить одну запись, 99 получат конфликт. Retry экспоненциально усугубляет нагрузку. Измеряют частоту конфликтов; возможны сериализация операций по ключу, атомарный UPDATE или pessimistic locking. Сам по себе retry не устраняет конкуренцию.
 
 **Advisory Locks** — PostgreSQL предоставляет блокировки на уровне приложения (не строк):
 
@@ -243,3 +209,11 @@ SELECT pg_advisory_xact_lock(12345);
 
 - [01-transaction-isolation.md](01-transaction-isolation.md) — уровни изоляции и их связь с блокировками
 - [02-mvcc.md](02-mvcc.md) — почему читатели не блокируют писателей
+
+## Реализация
+
+[EF Core и .NET](../../languages/csharp-dotnet/data-access/10-locking.md).
+
+---
+
+← [MVCC в PostgreSQL](02-mvcc.md) · [Оглавление раздела](README.md) · [Индексы в PostgreSQL](04-indexes.md) →

@@ -1,8 +1,11 @@
+[Главная](../../README.md) → [Backend](../README.md) → [Database Internals](README.md) → Оптимизация запросов в PostgreSQL
+
 # Оптимизация запросов в PostgreSQL
 
-> EXPLAIN ANALYZE — главный инструмент. Без него оптимизация — гадание. С ним — диагностика по фактам: реальное vs оценочное число строк, типы сканирований, утечки памяти.
+> EXPLAIN ANALYZE — главный инструмент. Без него оптимизация — гадание. С ним — диагностика по фактам: реальное vs оценочное число строк, типы сканирований, использование буферов и временных файлов.
 
 ## Содержание
+
 - [EXPLAIN и EXPLAIN ANALYZE](#explain-и-explain-analyze)
 - [Чтение вывода EXPLAIN](#чтение-вывода-explain)
 - [Типы сканирований](#типы-сканирований)
@@ -10,10 +13,9 @@
 - [Типичные проблемы и решения](#типичные-проблемы-и-решения)
 - [Партиционирование таблиц](#партиционирование-таблиц)
 - [Параллельные запросы](#параллельные-запросы)
+- [Последовательность диагностики](#последовательность-диагностики)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## EXPLAIN и EXPLAIN ANALYZE
 
@@ -72,8 +74,8 @@ Gather  (cost=1000.00..11000.00 rows=5000 width=36)
 
 **`Buffers: shared hit=1240 read=380`:**
 - `hit` — страницы из shared buffer cache (RAM)
-- `read` — страницы с диска (I/O miss)
-- Высокий `read` при медленном запросе → нужно прогреть кэш или добавить RAM
+- `read` — страницы, загруженные в shared buffers; они могли находиться в кеше ОС
+- Высокий `read` при медленном запросе → нужно сопоставить объём чтений, время I/O, рабочий набор и план
 
 **Плохие признаки:**
 - `rows=1000` → `actual rows=100000` — плохая статистика
@@ -88,21 +90,21 @@ Gather  (cost=1000.00..11000.00 rows=5000 width=36)
 ```mermaid
 graph TD
     Q[Запрос с WHERE]
-    Q --> S1{Нет индекса\nИЛИ выбирается\n>10-15% строк?}
+    Q --> S1{Нет индекса\nИЛИ выбирается\nбольшая часть строк?}
     S1 -->|"Да"| SEQ[Seq Scan\nЧитает всё подряд\nsequential I/O]
     S1 -->|"Нет"| S2{Все нужные столбцы\nв индексе?}
     S2 -->|"Да"| IOS[Index Only Scan\nЧитает только индекс]
     S2 -->|"Нет"| S3{Много строк\nпо индексу?}
-    S3 -->|"Нет (<5%)"| IS[Index Scan\nRandom I/O: индекс → heap]
-    S3 -->|"Да (5-15%)"| BIS[Bitmap Index Scan\nBitmap страниц →\nHeap Scan блоками]
+    S3 -->|"Нет, мало строк"| IS[Index Scan\nRandom I/O: индекс → heap]
+    S3 -->|"Да, много строк"| BIS[Bitmap Index Scan\nBitmap страниц →\nHeap Scan блоками]
 ```
 
 | Тип | I/O pattern | Когда | Особенности |
 |-----|------------|-------|------------|
-| **Seq Scan** | Sequential | Нет индекса / >10-15% строк | Быстро при чтении всей таблицы |
-| **Index Scan** | Random | Высокая selectivity (<5%) | Для каждой строки — heap fetch |
-| **Index Only Scan** | Sequential | Covering index | Не ходит в heap — самый быстрый |
-| **Bitmap Index Scan** | Semi-sequential | 5-15% строк / OR по индексам | Строит bitmap страниц, читает батчами |
+| **Seq Scan** | Sequential | Нет индекса / большая часть строк | Быстро при чтении всей таблицы |
+| **Index Scan** | Random | Небольшой результат | Для каждой строки — heap fetch |
+| **Index Only Scan** | Sequential | Covering index | Heap Fetches зависят от visibility map |
+| **Bitmap Index Scan** | Semi-sequential | Пакетный доступ / OR по индексам | Строит bitmap страниц, читает батчами |
 
 **Bitmap Scan — детально:**
 ```
@@ -128,7 +130,7 @@ SELECT * FROM orders WHERE user_id = 5 OR status = 'urgent';
 
 ## Query Planner и cost model
 
-PostgreSQL Query Planner оценивает стоимость каждого возможного плана и выбирает минимальный. Оценка основана на **cost model** и статистике.
+PostgreSQL Query Planner сравнивает стоимость рассматриваемых кандидатов и выбирает подходящий план; пространство поиска ограничивается, для большого числа JOIN может применяться GEQO. Оценка основана на **cost model** и статистике.
 
 ```ini
 # postgresql.conf — настройки cost model
@@ -183,9 +185,9 @@ SELECT * FROM users WHERE UPPER(email) = 'USER@EXAMPLE.COM';
 -- ✅ Функциональный индекс:
 CREATE INDEX ON users (UPPER(email));
 
--- Причина 3: неявное приведение типов
--- Индекс на integer, но передаём строку:
-SELECT * FROM orders WHERE user_id = '12345';  -- implicit cast → no index
+-- Причина 3: преобразование самого индексированного столбца
+-- A cast changes the expression matched by a plain integer index.
+SELECT * FROM orders WHERE user_id::text = '12345';
 
 -- Причина 4: low cardinality — выбирается слишком много строк
 -- Planner прав: Seq Scan быстрее чем 50% строк через Index Scan
@@ -194,8 +196,8 @@ SELECT * FROM orders WHERE user_id = '12345';  -- implicit cast → no index
 ### Медленный COUNT(*)
 
 ```sql
--- ❌ Точный COUNT: всегда Seq Scan
-SELECT COUNT(*) FROM events;  -- на 100M строк — несколько секунд
+-- Exact count scans visible rows; Seq Scan or Index Only Scan may be chosen.
+SELECT COUNT(*) FROM events;  -- Runtime depends on data, visibility and hardware.
 
 -- ✅ Быстрая приблизительная оценка (из pg_class, обновляется ANALYZE)
 SELECT reltuples::bigint FROM pg_class WHERE relname = 'events';
@@ -223,12 +225,12 @@ SELECT * FROM products ORDER BY created_at DESC LIMIT 10;
 SELECT * FROM products ORDER BY id LIMIT 20 OFFSET 10000;
 -- Стоимость: O(offset + limit)
 
--- ✅ Keyset pagination (cursor-based): читает ровно 20 строк
+-- ✅ Keyset pagination (cursor-based): позволяет начать с границы без пропуска OFFSET; результат до 20 строк
 SELECT * FROM products
 WHERE id > 10000             -- последний id предыдущей страницы
 ORDER BY id
 LIMIT 20;
--- Стоимость: O(limit) при наличии индекса на id
+-- Illustrative cost: index seek plus the returned range; visibility and filters add work.
 ```
 
 ### Hash Batches > 1
@@ -239,7 +241,7 @@ LIMIT 20;
 
 -- ✅ Увеличить work_mem для конкретного запроса
 SET work_mem = '256MB';
--- Или в postgresql.conf (для всех запросов) — осторожно: work_mem × max_connections
+-- Или в postgresql.conf (для всех запросов) — осторожно: work_mem applies per sort/hash operation and potentially per worker; concurrent operations multiply memory use.
 ```
 
 ---
@@ -299,7 +301,7 @@ SELECT partman.create_parent(
 
 ## Параллельные запросы
 
-PostgreSQL автоматически распараллеливает тяжёлые запросы с `Gather` / `Gather Merge` узлом:
+PostgreSQL может выбрать параллельный план, когда он допустим и выгоден по оценке с `Gather` / `Gather Merge` узлом:
 
 ```sql
 SET max_parallel_workers_per_gather = 4;
@@ -325,18 +327,24 @@ SET max_parallel_workers_per_gather = 0;
 
 ---
 
+## Последовательность диагностики
+
+Сначала фиксируют конкретный запрос, параметры, объём данных и наблюдаемую задержку. В плане ищут первое существенное расхождение estimated/actual rows, умножают работу повторяемых узлов на loops и проверяют сортировки, batches и buffer reads. Ошибка оценки может происходить из корреляции условий, а не только устаревшей статистики.
+
+Меняют одну причину: форму запроса, статистику, индекс или локальную настройку. Затем сравнивают тот же сценарий и соседние типичные параметры, включая редкие значения. Seq Scan сам по себе не дефект; повышение work_mem глобально может привести к суммарному перерасходу памяти при конкурирующих запросах.
+
 ## Подводные камни
 
-**`EXPLAIN` без `ANALYZE` врёт.** Plan без реальных данных — только оценки. При диагностике медленных запросов всегда использовать `EXPLAIN (ANALYZE, BUFFERS)`.
+**`EXPLAIN` без `ANALYZE` показывает оценки.** Plan без реальных данных — только оценки. Для измерений при допустимом выполнении используют `EXPLAIN (ANALYZE, BUFFERS)`.
 
-**`EXPLAIN ANALYZE` на `DELETE`/`UPDATE` — данные изменятся.** В транзакции с откатом:
+**`EXPLAIN ANALYZE` действительно выполняет команду.** Для DML ниже учебный приём с rollback; он не отменяет sequence increments и внешние эффекты функций, а блокировки и нагрузка возникнут. Используют контролируемое окружение:
 ```sql
 BEGIN;
 EXPLAIN ANALYZE DELETE FROM orders WHERE status = 'test';
 ROLLBACK;
 ```
 
-**Planner cache в prepared statements.** Prepared statement с `PLAN_CACHE_INVALIDATION_THRESHOLD` может использовать старый plan. При смене распределения данных — `DEALLOCATE ALL` или параметр `plan_cache_mode = force_generic_plan`.
+**Generic и custom plans.** PostgreSQL 16 в режиме auto выбирает между общим и зависящим от параметров планом; параметра `PLAN_CACHE_INVALIDATION_THRESHOLD` здесь нет. Для перекошенных параметров сравнивают `EXPLAIN EXECUTE` и диагностически force_custom_plan/force_generic_plan. Принудительный generic plan не является универсальным исправлением.
 
 **`pg_stat_statements` — статистика всех запросов:**
 ```sql
@@ -355,3 +363,7 @@ LIMIT 20;
 - [04-indexes.md](04-indexes.md) — правильные индексы устраняют Seq Scan
 - [05-join-algorithms.md](05-join-algorithms.md) — диагностика Hash/Nested Loop/Merge Join через EXPLAIN
 - [02-mvcc.md](02-mvcc.md) — ANALYZE обновляет статистику, которую использует planner
+
+---
+
+← [High Availability: Patroni, pgBouncer, Raft](08-high-availability.md) · [Оглавление раздела](README.md)

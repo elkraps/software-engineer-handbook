@@ -1,8 +1,12 @@
+[Главная](../../README.md) → [Архитектура](../README.md) → [Микросервисы](README.md) → Saga и Outbox
+
 # Saga и Outbox
 
-> Классический ACID не работает через несколько сервисов с разными БД. Saga решает согласованность бизнес-процесса через компенсации, Outbox и Inbox решают согласованность между локальной БД и message broker.
+> Разделяй согласование бизнес-процесса, надёжную публикацию сообщения и защиту от его повторного эффекта.
 
 ## Содержание
+
+- [Гарантии обработки](#гарантии-обработки)
 - [Проблема распределённых транзакций](#проблема-распределённых-транзакций)
 - [Saga — Choreography](#saga--choreography)
 - [Saga — Orchestration](#saga--orchestration)
@@ -11,206 +15,95 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
+## Гарантии обработки
+
+Saga координирует локальные транзакции разных участников. Outbox связывает локальное изменение и намерение отправить сообщение. Inbox связывает локальный эффект обработки и факт получения сообщения. Это разные границы; ни один из механизмов сам по себе не делает всю распределённую систему «ровно один раз».
+
+В примере Orders, Payment и Inventory имеют независимые хранилища, сообщения могут доставляться повторно. Платёжный провайдер — отдельная внешняя система. Эти допущения определяют дальнейшие решения.
+
 ## Проблема распределённых транзакций
 
-Классический ACID невозможен через несколько сервисов с разными БД. 2PC (Two-Phase Commit) существует, но: coordinator — single point of failure; блокировки на время всего протокола; не работает через Kafka/Message Broker.
+Транзакция Orders не охватывает автоматически БД Inventory и внешний платёж. Распределённые протоколы существуют, но требуют поддержки участников и имеют собственную стоимость. Нельзя объявлять ACID вообще невозможным; нужно указать реальную границу выбранной инфраструктуры.
 
-**Решение — Saga Pattern:** последовательность локальных транзакций с компенсациями вместо одной распределённой транзакции.
+Для заказа выберем локальные транзакции и явное промежуточное состояние. Пользователь видит AwaitingPayment, затем AwaitingInventory и только после успешного резерва — Completed. Между шагами система не обладает изоляцией одной общей транзакции: другие участники могут видеть промежуточные результаты.
 
 ## Saga — Choreography
 
-Сервисы реагируют на события и публикуют следующее — без центрального координатора (см. [Choreography vs Orchestration](02-communication.md#choreography-vs-orchestration)).
+Orders атомарно сохраняет заказ и `OrderPlaced` в Outbox. Payment обрабатывает событие, связывает платёж со стабильным ключом операции, затем публикует результат. Inventory реагирует на успех платежа и сообщает результат резерва. Orders завершает заказ либо начинает отмену.
 
-```csharp
-// Order Service: публикует событие при создании заказа
-public class CreateOrderHandler
-{
-    public async Task Handle(CreateOrderCommand cmd)
-    {
-        var order = Order.Create(cmd.UserId, cmd.Items);
-        await _orderRepository.AddAsync(order);
-        await _outbox.AddAsync(new OrderCreatedEvent(order.Id, order.Total)); // атомарно с сохранением заказа
-        await _unitOfWork.CommitAsync();
-    }
-}
-
-// Payment Service: реагирует на OrderCreated
-public class OrderCreatedHandler : IEventHandler<OrderCreatedEvent>
-{
-    public async Task Handle(OrderCreatedEvent evt)
-    {
-        var payment = await _paymentGateway.ChargeAsync(evt.UserId, evt.Amount);
-
-        if (payment.Succeeded)
-            await _outbox.AddAsync(new PaymentProcessedEvent(evt.OrderId));
-        else
-            await _outbox.AddAsync(new PaymentFailedEvent(evt.OrderId, payment.Error));
-
-        await _unitOfWork.CommitAsync();
-    }
-}
-
-// Order Service: компенсация при неуспехе
-public class PaymentFailedHandler : IEventHandler<PaymentFailedEvent>
-{
-    public async Task Handle(PaymentFailedEvent evt)
-    {
-        var order = await _orderRepository.FindAsync(evt.OrderId);
-        order.Cancel("Payment failed");
-        await _unitOfWork.CommitAsync();
-        // Публикуем OrderCancelled → Inventory Service отменяет резерв
-    }
-}
+```mermaid
+sequenceDiagram
+    participant O as Orders
+    participant P as Payment
+    participant I as Inventory
+    O->>P: OrderPlaced via broker
+    P->>I: PaymentSucceeded via broker
+    I-->>O: InventoryRejected via broker
+    O->>P: RefundRequested via broker
+    P-->>O: RefundSucceeded via broker
 ```
+
+На схеме показаны бизнес-сообщения; реальные публикации проходят через брокер и локальные Outbox. Для каждого ожидаемого результата нужен владелец таймаута. Иначе потерянное или неразобранное сообщение оставит заказ навсегда в промежуточном состоянии. [Граница обработчика C#](../../languages/csharp-dotnet/microservices/05-saga-outbox.md#saga--choreography).
 
 ## Saga — Orchestration
 
-Центральный координатор явно управляет шагами и компенсациями.
+Координатор хранит идентификатор процесса, состояние, версию и ожидаемый результат. Переход состояния и исходящая команда фиксируются вместе. После перезапуска координатор продолжает сохранённый процесс.
 
-```csharp
-public class OrderPlacementSaga
-{
-    private readonly IPaymentService _payment;
-    private readonly IInventoryService _inventory;
-    private readonly INotificationService _notification;
+| Состояние | Событие | Следующее состояние | Действие |
+|---|---|---|---|
+| AwaitingPayment | PaymentSucceeded | AwaitingInventory | ReserveInventory |
+| AwaitingPayment | PaymentRejected | Cancelled | Сообщить отказ |
+| AwaitingInventory | InventoryReserved | Completed | OrderCompleted |
+| AwaitingInventory | InventoryRejected | Refunding | RefundPayment |
+| Refunding | RefundSucceeded | Cancelled | OrderCancelled |
+| Refunding | Временный сбой возврата | Refunding | Повтор/эскалация по политике |
 
-    public async Task<SagaResult> ExecuteAsync(PlaceOrderCommand cmd, CancellationToken ct)
-    {
-        var payment = await _payment.ChargeAsync(cmd.UserId, cmd.Amount, ct); // Step 1
-        if (!payment.Succeeded)
-            return SagaResult.Failed($"Payment failed: {payment.Error}");
+Запоздалое или повторное событие проверяется по идентификатору операции и текущему состоянию. Два экземпляра координатора не должны независимо выполнить один переход: нужны дедупликация и контроль конкурентного изменения записи.
 
-        var inventory = await _inventory.ReserveAsync(cmd.Items, ct); // Step 2
-        if (!inventory.Succeeded)
-        {
-            await _payment.RefundAsync(payment.TransactionId, cmd.Amount, ct); // Compensate Step 1
-            return SagaResult.Failed("Inventory unavailable");
-        }
-
-        await _notification.SendOrderConfirmationAsync(cmd.UserId, cmd.OrderId, ct); // Step 3, best-effort, без компенсации
-
-        return SagaResult.Completed();
-    }
-}
-```
+Компенсация — новое бизнес-действие. Возврат не удаляет факт платежа и может требовать ручного разбора. Таймаут платежа означает неопределённый результат, а не автоматически PaymentRejected. Прежде чем идти дальше, процесс выясняет статус по тому же ключу. [Модель переходов C#](../../languages/csharp-dotnet/microservices/05-saga-outbox.md#saga--orchestration).
 
 ## Outbox Pattern
 
-Решает проблему dual write между БД и Message Broker: если сначала закоммитить в БД, а потом отправить в брокер отдельным вызовом, между этими двумя действиями возможен сбой — событие потеряется или продублируется.
+Небезопасная последовательность: сохранить заказ → отправить событие. Сбой между действиями оставляет заказ без события. Обратный порядок рискует опубликовать событие о незафиксированном заказе.
 
-```csharp
-public class AppDbContext : DbContext
-{
-    public DbSet<Order> Orders => Set<Order>();
-    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
-}
+Outbox решает локальную часть:
 
-public class OutboxMessage
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public string Type { get; set; } = default!;
-    public string Payload { get; set; } = default!;
-    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset? ProcessedAt { get; set; }
-    public int RetryCount { get; set; }
-}
-
-// Запись события вместе с бизнес-данными в одной транзакции
-public async Task CreateOrderAsync(CreateOrderCommand cmd, CancellationToken ct)
-{
-    var order = Order.Create(cmd.UserId, cmd.Items);
-    var evt = new OrderCreatedEvent(order.Id, order.Total);
-
-    _db.Orders.Add(order);
-    _db.OutboxMessages.Add(new OutboxMessage
-    {
-        Type = nameof(OrderCreatedEvent),
-        Payload = JsonSerializer.Serialize(evt)
-    });
-
-    await _db.SaveChangesAsync(ct); // атомарно!
-}
-
-// Relay: фоновый worker публикует outbox в Kafka
-public class OutboxRelayWorker : BackgroundService
-{
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            await ProcessBatchAsync(stoppingToken);
-            await Task.Delay(TimeSpan.FromMilliseconds(500), stoppingToken);
-        }
-    }
-
-    private async Task ProcessBatchAsync(CancellationToken ct)
-    {
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var producer = scope.ServiceProvider.GetRequiredService<IEventProducer>();
-
-        // Оптимистичная блокировка через FOR UPDATE SKIP LOCKED
-        var messages = await db.OutboxMessages
-            .Where(m => m.ProcessedAt == null && m.RetryCount < 5)
-            .OrderBy(m => m.CreatedAt)
-            .Take(50)
-            .ToListAsync(ct);
-
-        foreach (var msg in messages)
-        {
-            try
-            {
-                await producer.PublishAsync(msg.Type, msg.Payload, ct);
-                msg.ProcessedAt = DateTimeOffset.UtcNow;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to publish outbox message {Id}", msg.Id);
-                msg.RetryCount++;
-            }
-        }
-
-        await db.SaveChangesAsync(ct);
-    }
-}
+```text
+BEGIN local transaction
+  INSERT order o-42
+  INSERT outbox message m-17 carrying OrderPlaced(o-42)
+COMMIT
+relay publishes m-17
+relay records delivery progress
 ```
+
+Если relay упадёт после публикации, но до записи прогресса, он может отправить `m-17` ещё раз. Поэтому нужен стабильный ID и безопасный consumer. При нескольких relay необходимо согласовать захват записей, порядок и восстановление зависших задач. Сам запрос «взять первые 50» блокировки не создаёт.
+
+Метрики возраста старейшей записи и числа ошибок показывают, что отправка остановилась. Конечный лимит попыток без очереди разбора оставит события необработанными. [Локальная запись в EF Core](../../languages/csharp-dotnet/microservices/05-saga-outbox.md#outbox-pattern).
 
 ## Inbox Pattern (Idempotent Consumer)
 
-Inbox — зеркальный к Outbox: гарантирует, что входящее сообщение обработано **ровно один раз**, даже если брокер доставил его повторно (at-least-once delivery).
+Предположим, consumer изменяет только свою транзакционную БД. Он в одной транзакции пытается зарегистрировать `(consumer, messageId)` с уникальным ограничением, применяет бизнес-изменение и фиксирует исходящие сообщения. Подтверждение брокеру отправляет после коммита.
 
-```csharp
-public class InboxProcessor
-{
-    public async Task ProcessAsync(string messageId, string type, string payload, CancellationToken ct)
-    {
-        var inserted = await _db.Database.ExecuteSqlRawAsync(
-            """
-            INSERT INTO inbox_messages (id, processed_at)
-            VALUES ({0}, NOW())
-            ON CONFLICT (id) DO NOTHING
-            """, messageId, ct); // атомарно: проверить + вставить запись об обработке
+| Сбой | Поведение при повторе |
+|---|---|
+| До коммита | Изменение и отметка откатились; обработка возможна заново |
+| После коммита, до ack | Уникальный ключ показывает уже обработанное сообщение |
+| Во время внешнего платежа | Локальная Inbox не доказывает, был ли платёж выполнен |
 
-        if (inserted == 0)
-        {
-            _logger.LogInformation("Duplicate message {MessageId}, skipping", messageId);
-            return;
-        }
-
-        await DispatchAsync(type, payload, ct); // обрабатываем только если INSERT успешен
-    }
-}
-```
+Для внешнего эффекта нужны собственные ключи идемпотентности, проверка статуса или отдельный восстанавливаемый процесс. Нельзя сначала закоммитить «обработано», а затем выполнить эффект: падение между ними потеряет работу. [Пример транзакции Inbox на C#](../../languages/csharp-dotnet/microservices/05-saga-outbox.md#inbox-pattern-idempotent-consumer).
 
 ## Подводные камни
 
-- Saga Choreography без Outbox — публикация события отдельным вызовом после коммита БД теряет событие при падении между этими двумя шагами; вся цепочка компенсаций так и не запустится.
-- Saga Orchestration без явного отслеживания состояния каждого шага — при падении оркестратора посреди процесса неясно, какие компенсации уже выполнены, а какие нет; нужен персистентный state (Saga State в БД, не только в памяти).
-- Компенсирующая транзакция — это не `ROLLBACK`. Если платёж уже прошёл и покупатель получил письмо, компенсация — это `Refund`, а не отмена «как будто не было» (эффекты вовне уже произошли).
-- Inbox без TTL/очистки таблицы — растёт бесконечно; на практике нужна политика ретенции (например, хранить ключи дедупликации 7-30 дней).
+Срок хранения ключей дедупликации должен покрывать возможные повторы, задержанные сообщения и ручной replay. После удаления ключа старое сообщение может снова примениться; универсального срока в днях нет. Для жизненно важных действий полезен также бизнес-инвариант: один успешный платёж на ключ операции.
+
+Saga, Outbox и Inbox не заменяют наблюдение за застрявшими процессами. Фиксируй последнюю успешную фазу, ожидаемое событие и действие оператора; не скрывай бесконечные компенсации за статусом «обрабатывается».
 
 ## См. также
 
-- [Коммуникация между сервисами](02-communication.md) — Choreography vs Orchestration
-- [Паттерны данных](03-data-patterns.md) — согласованность между Database per Service
-- [Reliability и Polly](04-reliability-polly.md) — retry на уровне отдельного вызова vs saga-компенсация на уровне процесса
+- [Паттерны данных](03-data-patterns.md) — модели и транзакционные границы.
+- [Отказоустойчивость](04-reliability.md) — retry отдельного вызова.
+
+---
+
+← [Отказоустойчивость](04-reliability.md) · [Оглавление раздела](README.md) · [Service Discovery и API Gateway](06-gateway-discovery.md) →

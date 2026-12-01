@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [CLR Fundamentals](README.md) → string
+
 # string
 
 > Reference type с value-семантикой — иммутабельность делает string безопасным для sharing, но ломает интуицию при конкатенации в циклах.
 
+Версионная рамка примеров: C# 12/.NET 8. Более новые возможности отмечены отдельно. Схемы памяти и IL — объясняющие модели, а не переносимый бинарный контракт; независимые фрагменты с опущенными типами не являются одной программой.
+
 ## Содержание
+
 - [Что такое string](#что-такое-string)
 - [Иммутабельность](#иммутабельность)
 - [String Interning](#string-interning)
@@ -12,8 +17,6 @@
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
 
----
-
 ## Что такое string
 
 `string` — reference type (`System.String`), но ведёт себя **как value type**:
@@ -22,7 +25,7 @@
 |----------|-----------|
 | Тип | Reference type (живёт на heap) |
 | Equality (`==`) | Сравнение **содержимого** (переопределено), не ссылок |
-| Мутабельность | Иммутабельный — любая «изменяющая» операция создаёт новый объект |
+| Мутабельность | Иммутабельный — содержимое существующего объекта не меняется |
 | Thread safety | Безопасен для чтения из нескольких потоков без синхронизации |
 | Null | Может быть null (в отличие от value types) |
 | Empty | `string.Empty == ""` — одна и та же интернированная ссылка |
@@ -43,7 +46,7 @@ Console.WriteLine(ReferenceEquals(a, c)); // False (c создан через ne
 
 ## Иммутабельность
 
-Все методы, которые «изменяют» строку, возвращают **новый** объект:
+Методы возвращают строковый результат без изменения исходного объекта; при отсутствии изменения могут вернуть ту же ссылку:
 
 ```csharp
 string original = "Hello, World!";
@@ -67,7 +70,7 @@ flowchart LR
 
 **Почему это важно:** строки можно безопасно передавать между потоками, кешировать, использовать как ключи в Dictionary — никто не может неожиданно изменить данные под тобой.
 
-**Внутреннее устройство:** `string` хранит `int _length` и массив `char[]` (UTF-16) inline в объекте. Символ — 2 байта. `"abc"` на heap занимает ~26 байт (object header 16 + length 4 + 3×char 6, rounded to alignment).
+**Внутреннее устройство:** Строка хранит длину и последовательность UTF-16 code units. Это не отдельный managed char[] внутри string. Размер объекта включает заголовок, служебные данные и выравнивание и не равен сумме 26 байт в примере; layout зависит от runtime/архитектуры.
 
 ---
 
@@ -126,7 +129,7 @@ for (int i = 0; i < 10_000; i++)
 // 1 + 2 + 3 + ... + 10000 = ~50 млн байт скопировано, ~10000 аллокаций
 ```
 
-**StringBuilder** — мутабельный буфер с удвоением capacity при переполнении (как `List<T>`):
+**StringBuilder** — изменяемый построитель строки; стратегия роста буферов является деталью реализации:
 
 ```csharp
 // ХОРОШО:
@@ -149,7 +152,7 @@ string csv = string.Join(", ", items);    // эффективнее SB в дан
 string msg = $"Hello, {name}! You have {count} messages."; // OK
 ```
 
-**Правило:** StringBuilder нужен, когда количество конкатенаций неизвестно заранее или больше ~5–10.
+**Правило:** StringBuilder рассматривают для повторяемого наращивания строк; универсального порога по числу конкатенаций нет. Сравнивают характерный сценарий.
 
 ---
 
@@ -232,8 +235,8 @@ string result = success ? buf[..written].ToString() : string.Empty;
 
 ```csharp
 object x = "hello";
-object y = "hel" + "lo"; // может не интернироваться в рантайме
-Console.WriteLine(x == y);              // True или False — зависит от интернирования!
+object y = new string(new[] { 'h', 'e', 'l', 'l', 'o' }); // Distinct runtime object.
+Console.WriteLine(x == y);              // False: object == compares the two references here.
 Console.WriteLine(x.Equals(y));         // True — всегда содержимое
 Console.WriteLine(string.Equals((string)x, (string)y)); // True — надёжно
 ```
@@ -263,3 +266,7 @@ string result = "prefix_" + s; // "prefix_" — null трактуется как
 - [02-value-reference-types.md](02-value-reference-types.md) — value vs reference types, почему string — reference type
 - [04-stack-heap.md](04-stack-heap.md) — как string размещается на heap, intern pool
 - [06-boxing.md](06-boxing.md) — boxing и строки в конкатенации
+
+---
+
+← [Value Types vs Reference Types](02-value-reference-types.md) · [Оглавление раздела](README.md) · [Stack и Heap](04-stack-heap.md) →

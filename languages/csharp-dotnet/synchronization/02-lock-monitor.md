@@ -1,16 +1,19 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [Примитивы синхронизации](README.md) → lock / Monitor, SpinLock, SpinWait
+
 # lock / Monitor, SpinLock, SpinWait
 
 > lock — главный примитив взаимного исключения в .NET. Под капотом — трёхуровневая система от CAS до kernel event.
 
+Рамка: C#12/.NET8; отдельные библиотеки требуют своего manifest. Схемы очередей/полей — учебная модель. Timings и внутренние структуры не являются гарантиями API. Общий lock и atomic-метод защищают только явно определённую границу операции.
+
 ## Содержание
-- [lock изнутри: thin lock → fat lock](#lock-изнутри)
-- [Monitor.TryEnter, Wait, Pulse, PulseAll](#monitor-tryenter-wait-pulse-pulseall)
+
+- [lock изнутри](#lock-изнутри)
+- [Monitor TryEnter Wait Pulse PulseAll](#monitor-tryenter-wait-pulse-pulseall)
 - [SpinLock](#spinlock)
-- [SpinWait — адаптивное ожидание](#spinwait)
+- [SpinWait](#spinwait)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## lock изнутри
 
@@ -38,7 +41,7 @@ finally
 
 **Object header и sync block:**
 
-Каждый объект в .NET имеет object header — 4 байта перед данными. Он используется для thin lock, sync block index и hash code.
+Ниже условная схема CoreCLR object header; размер и детали зависят от runtime/архитектуры, не универсальные 4 байта. Он используется для thin lock, sync block index и hash code.
 
 ```mermaid
 graph TD
@@ -68,7 +71,7 @@ stateDiagram-v2
             прямо в object header.
             Один CAS — захват.
             Нет аллокаций, нет syscall.
-            ~20 нс.
+            измеряемый overhead.
         end note
     }
 
@@ -91,18 +94,18 @@ stateDiagram-v2
             Object header → sync block index.
             Kernel event внутри SyncBlock.
             Поток уходит в kernel wait.
-            ~1-2 мкс на context switch.
+            измеряемый overhead на context switch.
         end note
     }
 
     FatLock --> ThinLock: GC может deflate lock\n(когда нет ожидающих)
 ```
 
-**Уровень 1 (Thin Lock, нет contention):** CLR записывает Thread ID в object header через `Interlocked.CompareExchange`. Один CAS — никаких аллокаций. Стоимость ~20 нс. Покрывает 99% случаев.
+**Уровень 1 (Thin Lock, нет contention):** CLR записывает Thread ID в object header через `Interlocked.CompareExchange`. Один CAS — никаких аллокаций. Стоимость измеряемый overhead. Покрывает 99% случаев.
 
 **Уровень 2 (Spin):** ожидающий поток делает adaptive spinning — проверяет заголовок в цикле. Если владелец отпустит быстро — kernel не задействуется.
 
-**Уровень 3 (Fat Lock):** CLR аллоцирует `SyncBlock` из глобальной таблицы, перезаписывает object header на его индекс, ожидающий поток вызывает `WaitForSingleObject` (Windows) / `futex` (Linux). Стоимость ~1-2 мкс на context switch.
+**Уровень 3 (Fat Lock):** CLR аллоцирует `SyncBlock` из глобальной таблицы, перезаписывает object header на его индекс, ожидающий поток вызывает `WaitForSingleObject` (Windows) / `futex` (Linux). Стоимость измеряемый overhead на context switch.
 
 **Deflation:** когда contention прекращается, GC может «сдуть» fat lock обратно в thin lock, освободив SyncBlock.
 
@@ -198,12 +201,12 @@ int Consume()
 
 ## SpinLock
 
-User-mode блокировка, **никогда** не уходящая в kernel. Ожидающий поток крутится в цикле, сжигая CPU.
+Блокировка с активным ожиданием; стратегия может уступать исполнение, поэтому нельзя обещать отсутствие любых обращений к scheduler/kernel. Ожидающий поток крутится в цикле, сжигая CPU.
 
 ```csharp
 // ВАЖНО: SpinLock — struct. Нельзя передавать по значению.
 private SpinLock _spinLock = new(enableThreadOwnerTracking: false);
-// enableThreadOwnerTracking: false — отключает проверку рекурсии, экономит ~10 нс
+// enableThreadOwnerTracking: false — отключает проверку рекурсии, экономит измеряемый overhead
 
 /// <summary>
 /// Update stats using spin lock. Only for extremely short critical sections.
@@ -334,3 +337,7 @@ lock (_lock) { DoWork(); }
 - [01-fundamentals.md](01-fundamentals.md) — три проблемы многопоточности, memory model
 - [03-rw-sem-event.md](03-rw-sem-event.md) — ReaderWriterLockSlim, SemaphoreSlim для специализированных сценариев
 - [08-problems.md](08-problems.md) — deadlock, lock convoy, over-synchronization
+
+---
+
+← [Основы синхронизации](01-fundamentals.md) · [Оглавление раздела](README.md) · [ReaderWriterLockSlim, SemaphoreSlim, ManualResetEventSlim](03-rw-sem-event.md) →

@@ -1,8 +1,13 @@
+[Главная](../../../README.md) → [C#/.NET](../README.md) → [EF Core + LINQ: доступ к данным в .NET](README.md) → Проекция и AsNoTracking
+
 # Проекция и AsNoTracking
 
-> Select — это не просто маппинг полей. Это инструкция EF Core, что включать в SELECT. AsNoTracking убирает накладные расходы Change Tracker для read-only сценариев. Вместе они дают максимальную производительность чтения.
+> Select — это не просто маппинг полей. Это инструкция EF Core, что включать в SELECT. AsNoTracking убирает накладные расходы Change Tracker для read-only сценариев. Их эффект измеряют на конкретном запросе и объёме данных.
+
+Рамка примеров: EF Core8/.NET8; Npgsql8 и PostgreSQL16 там, где используется UseNpgsql. SQL и планы зависят от provider. Блоки с опущенной моделью/регистрациями самостоятельным приложением не являются.
 
 ## Содержание
+
 - [Include vs Select: разница в SQL](#include-vs-select-разница-в-sql)
 - [Проекция через Select](#проекция-через-select)
 - [Auto-JOIN в проекции](#auto-join-в-проекции)
@@ -12,8 +17,6 @@
 - [Таблица производительности](#таблица-производительности)
 - [Подводные камни](#подводные-камни)
 - [См. также](#см-также)
-
----
 
 ## Include vs Select: разница в SQL
 
@@ -204,7 +207,7 @@ builder.Services.AddDbContext<ReadDbContext>(options =>
 
 Обычный `AsNoTracking()` не выполняет identity resolution: если один Customer связан с 5 заказами, EF создаст 5 разных объектов Customer в памяти.
 
-`AsNoTrackingWithIdentityResolution()` — компромисс: нет Change Tracker, но один объект в памяти на строку БД.
+`AsNoTrackingWithIdentityResolution()` — компромисс: используется отдельный временный tracker для identity resolution; результаты не прикреплены к DbContext.
 
 ```csharp
 // AsNoTracking: один Customer может быть представлен несколькими объектами
@@ -255,7 +258,7 @@ dbContext.Orders.Update(order);          // прикрепляет и помеч
 await dbContext.SaveChangesAsync();      // UPDATE (все поля)
 ```
 
-**Правило:** `AsNoTracking` = только чтение. Любые изменения — отслеживаемые сущности.
+**Правило:** NoTracking не сохраняет изменения объектов автоматически. Запись возможна после явного Attach/Update либо через ExecuteUpdate; границу записи выбирают осознанно.
 
 ---
 
@@ -263,14 +266,14 @@ await dbContext.SaveChangesAsync();      // UPDATE (все поля)
 
 | Метрика | Tracking | AsNoTracking | AsNoTrackingWithIdentityResolution |
 |---------|----------|--------------|-----------------------------------|
-| Скорость материализации | Базовая | +30–50% быстрее | +20–30% быстрее |
+| Скорость материализации | Базовая | Измеряется на workload | Измеряется на workload |
 | Потребление памяти | Высокое (снимки + ссылки в CT) | Низкое | Среднее (identity map без снимков) |
 | `DetectChanges()` | Обходит все tracked сущности | Нет | Нет |
 | `SaveChanges()` | Генерирует SQL для изменений | Игнорирует эти объекты | Игнорирует эти объекты |
 | Identity resolution | Да (через CT identity map) | Нет | Да |
 | Дубли объектов в памяти | Нет | Возможны | Нет |
 
-При загрузке 10 000 сущностей разница в скорости может быть 2–3x, потому что для каждой tracked сущности EF:
+При загрузке 10 000 сущностей разница зависит от графа, повторений сущностей и provider; универсального множителя нет, потому что для каждой tracked сущности EF:
 1. Копирует все свойства в snapshot
 2. Регистрирует в identity map (поиск по PK)
 3. Подписывается на INotifyPropertyChanged (для notification tracking)
@@ -289,7 +292,7 @@ var order = await dbContext.Orders.AsNoTracking().FirstAsync(o => o.Id == 42);
 var name = order.Customer.Name;  // SELECT FROM Customers! (lazy loading сработал)
 ```
 
-**Select + Include конфликт.** Если используешь `Select`, `Include` игнорируется — EF делает проекцию самостоятельно. Не пиши `Include` вместе с `Select` — это мёртвый код.
+**Select не всегда отключает tracking/Include.** Скалярный DTO без entity не отслеживается; если проекция содержит entity, она может отслеживаться и сохранять применимость Include. Для DTO явно проецируют нужные поля и смотрят фактический SQL.
 
 ```csharp
 // Include игнорируется при Select
@@ -306,3 +309,7 @@ var orders = await dbContext.Orders
 - [03-efcore-queries.md](03-efcore-queries.md) — Include/ThenInclude, AsSplitQuery, Lazy Loading
 - [05-n-plus-one.md](05-n-plus-one.md) — N+1: обнаружение и исправление через проекцию
 - [02-efcore-architecture.md](02-efcore-architecture.md) — Change Tracker internals, snapshot механизм
+
+---
+
+← [EF Core: трансляция LINQ в SQL, Include, загрузка связей](03-efcore-queries.md) · [Оглавление раздела](README.md) · [N+1 проблема: обнаружение и исправление](05-n-plus-one.md) →

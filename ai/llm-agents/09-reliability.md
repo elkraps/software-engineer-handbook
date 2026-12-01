@@ -1,3 +1,5 @@
+[Главная](../../README.md) → [AI и агенты](../README.md) → [LLM, агенты и harness](README.md) → Оценка и надёжность LLM-систем
+
 # Оценка и надёжность LLM-систем
 
 > Проверять нужно конечное поведение системы, включая поиск, инструменты и ограничения действий.
@@ -9,6 +11,7 @@
 - [Prompt injection и guardrails](#prompt-injection-и-guardrails)
 - [Reasoning budget](#reasoning-budget)
 - [Подводные камни](#подводные-камни)
+- [См. также](#см-также)
 
 ## Hallucinations
 
@@ -76,3 +79,7 @@ flowchart LR
 - [Harness](05-harness.md)
 - [RAG и память](08-rag-and-memory.md)
 - [Тестирование в .NET](../../engineering/testing/README.md)
+
+---
+
+← [RAG и память между сессиями](08-rag-and-memory.md) · [Оглавление раздела](README.md)
