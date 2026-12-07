@@ -336,6 +336,9 @@ async Task ProcessAsync()
 
 ## См. также
 
+- [Устройство обычных коллекций](../collections/README.md) — последовательные операции и выбор структуры.
+- [Read-only, immutable и frozen](../collections/08-readonly-immutable-frozen.md) — гарантии контейнера и элементов.
+
 - [05-interlocked-volatile.md](05-interlocked-volatile.md) — CAS, который используют concurrent коллекции внутри
 - [06-async-sync.md](06-async-sync.md) — Channel\<T\> как async-альтернатива BlockingCollection
 - [08-problems.md](08-problems.md) — over-synchronization: когда concurrent коллекция не помогает

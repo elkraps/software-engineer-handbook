@@ -7,7 +7,7 @@
 [Общая теория](../../../fundamentals/programming-principles/README.md).
 
 
-> Отдельный конспект по структурам данных и Big O пока не добавлен.
+> Новая серия: [структуры данных и Big O](../../../fundamentals/data-structures/README.md) и [устройство коллекций .NET](../collections/README.md).
 
 Контекст: базовые примеры ориентированы на C# 12/.NET 8; предметные типы, DI-регистрации и инфраструктура местами опущены. Независимые фрагменты не являются одним готовым приложением.
 
@@ -179,7 +179,8 @@ GetOrAdd/AddOrUpdate вызывают delegate за пределами внут�
 
 ## См. также
 
-- Отдельный конспект по структурам данных и Big O для коллекций пока не добавлен.
+- [Структуры данных и сложность](../../../fundamentals/data-structures/README.md).
+- [Коллекции .NET: устройство и выбор](../collections/README.md).
 - [SOLID](../../../fundamentals/programming-principles/02-solid.md) — ISP как основание для выбора узкого интерфейса параметра
 - [Антипаттерны](../../../fundamentals/programming-principles/07-antipatterns.md)
 

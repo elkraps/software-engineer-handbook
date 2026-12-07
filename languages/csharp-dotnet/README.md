@@ -5,6 +5,7 @@
 Конспекты по платформе и backend-разработке. [Последовательный маршрут](../../learning-paths/dotnet-backend.md).
 
 - [CLR](clr/README.md) — типы, память, JIT и сборка мусора.
+- [Коллекции](collections/README.md) — устройство, сложность, сравнение ключей и выбор контейнера.
 - [Async/Await](async-await/README.md) — Task, state machine и отмена операций.
 - [Синхронизация](synchronization/README.md) — примитивы, memory model и concurrent-коллекции.
 - [Параллелизм](parallelism/README.md) — TPL, PLINQ и Dataflow.
@@ -17,4 +18,5 @@
 - [Микросервисы](microservices/README.md)
 - [Принципы программирования и паттерны](design/README.md)
 - [Кеширование](caching/README.md)
+- [Безопасность](security/README.md) — JWT bearer, политики и доступ к ресурсам.
 - [API и протоколы](api/README.md)

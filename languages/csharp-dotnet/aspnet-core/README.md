@@ -17,6 +17,8 @@
 9. [09-hosted-services.md](09-hosted-services.md) — IHostedService, BackgroundService, graceful shutdown
 10. [10-filters.md](10-filters.md) — типы фильтров, порядок, ServiceFilter vs TypeFilter, сводная диаграмма
 
+Связанный раздел: [безопасность ASP.NET Core](../security/README.md) — аутентификация, политики и доступ к объектам.
+
 ## Быстрая навигация
 
 | Концепция | Файл |
