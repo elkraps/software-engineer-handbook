@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import hashlib
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -37,11 +38,73 @@ def page_path(path: Path) -> Path:
 
 
 def title(path: Path) -> str:
-    match = re.search(r"^# (.+)$", path.read_text(), re.M)
-    return match[1] if match else "Software Engineer Handbook"
+    return page_metadata(path.read_text())["title"]
 
 
-def project_markdown(text: str) -> str:
+class PlainText(HTMLParser):
+    """Extract rendered inline text while retaining escaped generic type names."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in {"br", "p", "div"}:
+            self.parts.append(" ")
+
+
+def plain_text(markdown: str) -> str:
+    parser = PlainText()
+    parser.feed(PARSER.renderInline(markdown))
+    return " ".join("".join(parser.parts).split())
+
+
+def page_metadata(text: str, relative: Path | None = None) -> dict[str, str]:
+    """Derive metadata from the page heading and lead, excluding breadcrumbs and TOCs."""
+    tokens = PARSER.parse(text)
+    heading = next((i for i, t in enumerate(tokens)
+                    if t.type == "heading_open" and t.tag == "h1"), None)
+    if heading is not None:
+        page_title = plain_text(tokens[heading + 1].content)
+        following = tokens[heading + 2:]
+    else:
+        # The homepage uses an HTML intro; other pages use Markdown H1s.
+        html = "\n".join(t.content for t in tokens if t.type == "html_block")
+        match = re.search(r"<h1\b[^>]*>(.*?)</h1>", html, re.S | re.I)
+        page_title = plain_text(match[1]) if match else "Software Engineer Handbook"
+        following = tokens
+
+    intro = ""
+    for i, token in enumerate(following):
+        if token.type == "heading_open":
+            break
+        if token.type == "paragraph_open" and i + 1 < len(following):
+            intro = plain_text(following[i + 1].content)
+        elif token.type == "html_block":
+            match = re.search(r"<p\b[^>]*>(.*?)</p>", token.content, re.S | re.I)
+            if match:
+                intro = plain_text(match[1])
+        if intro:
+            break
+    if not intro:
+        headings = [plain_text(tokens[i + 1].content) for i, t in enumerate(tokens)
+                    if t.type == "heading_open" and t.tag == "h2"
+                    and tokens[i + 1].content not in {"Содержание", "См. также", "Источники"}]
+        intro = "; ".join(headings)
+    platform_page = relative and relative.parts[:2] == ("languages", "csharp-dotnet")
+    context = "C#/.NET. " if platform_page and not re.search(r"C#|\.NET", page_title, re.I) else ""
+    description = context + page_title + (". " + intro if intro else "")
+    if not description.endswith((".", "!", "?")):
+        description += "."
+    if len(description) > 180:
+        description = description[:179].rsplit(" ", 1)[0].rstrip(".,;:") + "…"
+    return {"title": page_title, "description": description}
+
+
+def project_markdown(text: str, relative: Path | None = None) -> str:
     """Keep source anchors stable and replace only parsed prose, never fenced code."""
     lines = text.splitlines(keepends=True)
     edits: dict[int, str] = {}
@@ -77,7 +140,13 @@ def project_markdown(text: str) -> str:
         if '<div align="center">' in line:
             line = line.replace('<div align="center">', '<div align="center" markdown="1" class="handbook-intro">')
         lines[i] = line
-    return "".join(lines)
+    metadata = page_metadata(text, relative)
+    if relative == Path("README.md"):
+        # The theme appends site_name, so do not repeat it in the page title.
+        metadata["title"] = "Главная"
+    frontmatter = "---\n" + "".join(
+        key + ": " + json.dumps(value, ensure_ascii=False) + "\n" for key, value in metadata.items()) + "---\n\n"
+    return frontmatter + "".join(lines)
 
 
 def navigation(directory: Path) -> list:
@@ -123,7 +192,7 @@ def prepare(site_url: str | None = None) -> None:
         target = DOCS / page_path(relative)
         target.parent.mkdir(parents=True, exist_ok=True)
         if path.suffix == ".md":
-            target.write_text(project_markdown(path.read_text()))
+            target.write_text(project_markdown(path.read_text(), relative))
         else:
             shutil.copy2(path, target)
     shutil.copytree(HERE / "assets", DOCS / "assets", dirs_exist_ok=True)

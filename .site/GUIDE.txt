@@ -23,6 +23,16 @@ Original Markdown remains readable in GitHub. Only the public content directorie
 and root README become pages; .site, .github, scripts and tests are not site content.
 Generated output is .site/.build/site; only this folder is uploaded to Pages.
 
+Page metadata is generated in the disposable projection. Titles use the complete
+H1 as plain text, preserving generic types such as List<T>; navigation labels can
+remain shorter and numbered. The homepage uses "Главная" before the site_name suffix.
+Descriptions combine the title with the opening paragraph or quote, falling back
+to section headings. A C#/.NET context distinguishes platform pages where needed.
+Descriptions target at most 180 characters, shortened at a word boundary; this is
+an editorial limit, not a search engine guarantee. Original Markdown is unchanged.
+The HTML check verifies titles and descriptions against generated metadata and
+rejects empty or duplicate descriptions.
+
 GitHub Actions:
 - Pull requests to main run tests and build, without deploying.
 - Pushes to main and manual runs on main build and deploy via github-pages.
