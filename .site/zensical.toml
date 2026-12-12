@@ -2,6 +2,8 @@
 site_name = "Software Engineer Handbook"
 site_description = "Конспекты, инженерные практики и маршруты обучения"
 site_url = "https://elkraps.github.io/software-engineer-handbook/"
+repo_url = "https://github.com/elkraps/software-engineer-handbook"
+repo_name = "GitHub"
 docs_dir = ".build/docs"
 site_dir = ".build/site"
 extra_css = ["assets/handbook.css"]
