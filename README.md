@@ -44,3 +44,9 @@
 ## Как внести вклад
 
 Нашёл ошибку или хочешь предложить тему — [открой issue](https://github.com/elkraps/software-engineer-handbook/issues). Готовое дополнение присылай через [pull request](https://github.com/elkraps/software-engineer-handbook/pulls): сохраняй формат раздела, обновляй оглавление и проверяй ссылки на дубликаты.
+
+## Посещаемость репозитория
+
+[![Просмотры и популярные страницы за последние 14 дней](assets/traffic.svg)](https://github.com/elkraps/software-engineer-handbook/graphs/traffic)
+
+Обновляется ежедневно. Учитывает просмотры репозитория на GitHub; посещения сайта GitHub Pages сюда не входят.

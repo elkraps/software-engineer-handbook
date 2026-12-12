@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 554" role="img" aria-labelledby="title desc">
+<title id="title">Repository traffic · last 14 days</title>
+<desc id="desc">Daily repository views and top pages. GitHub Pages visits are excluded.</desc>
+<rect x="1" y="1" width="958" height="552" rx="18" fill="#0d1117" stroke="#30363d"/>
+<g font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif" fill="#e6edf3">
+<text x="36" y="46" font-size="24" font-weight="600" text-anchor="start" fill="#e6edf3">Repository traffic</text>
+<rect x="780" y="23" width="144" height="32" rx="16" fill="#161b22" stroke="#30363d"/>
+<text x="852" y="44" font-size="13" font-weight="400" text-anchor="middle" fill="#9da7b3">Last 14 days</text>
+<text x="36" y="72" font-size="14" font-weight="400" text-anchor="start" fill="#9da7b3">How readers explore the handbook on GitHub</text>
+<text x="36" y="116" font-size="13" font-weight="400" text-anchor="start" fill="#9da7b3">Views</text>
+<text x="36" y="160" font-size="36" font-weight="600" text-anchor="start" fill="#79b8ff">—</text>
+<text x="340" y="116" font-size="13" font-weight="400" text-anchor="start" fill="#9da7b3">Unique visitors</text>
+<text x="340" y="160" font-size="36" font-weight="600" text-anchor="start" fill="#56d4bd">—</text>
+<text x="644" y="116" font-size="13" font-weight="400" text-anchor="start" fill="#9da7b3">Daily peak</text>
+<text x="644" y="160" font-size="36" font-weight="600" text-anchor="start" fill="#e6edf3">—</text>
+<path d="M36 184H924" fill="none" stroke="#21262d"/>
+<text x="36" y="218" font-size="16" font-weight="600" text-anchor="start" fill="#e6edf3">Daily views</text>
+<text x="36" y="290" font-size="21" font-weight="500" text-anchor="start" fill="#e6edf3">Awaiting the first traffic update</text>
+<text x="36" y="319" font-size="14" font-weight="400" text-anchor="start" fill="#9da7b3">Statistics will appear after collection is configured.</text>
+<path d="M36 420H924" fill="none" stroke="#21262d"/>
+<text x="36" y="455" font-size="17" font-weight="600" text-anchor="start" fill="#e6edf3">Popular pages</text>
+<text x="924" y="455" font-size="12" font-weight="400" text-anchor="end" fill="#9da7b3">Views / visitors</text>
+<text x="36" y="493" font-size="14" font-weight="400" text-anchor="start" fill="#9da7b3">No statistics collected yet.</text>
+<text x="36" y="532" font-size="11" font-weight="400" text-anchor="start" fill="#9da7b3">GitHub repository only; excludes GitHub Pages</text>
+<text x="924" y="532" font-size="11" font-weight="400" text-anchor="end" fill="#9da7b3">Not collected yet</text>
+<desc>Traffic collection pending.</desc></g></svg>
