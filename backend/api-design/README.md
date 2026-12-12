@@ -12,6 +12,7 @@
 - [GraphQL: схема, типы, execution pipeline](04-graphql-schema.md)
 - [OData](05-odata.md)
 - [REST vs gRPC vs GraphQL vs OData — сравнение](06-comparison.md)
+- [SOAP: сообщения, контракты и ошибки](07-soap.md)
 
 ## Связанный раздел
 

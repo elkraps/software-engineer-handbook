@@ -13,6 +13,7 @@
 - [GraphQL в .NET: HotChocolate, DataLoader, пагинация](05-graphql-hotchocolate.md)
 - [OData: реализация на C#/.NET](06-odata.md)
 - [REST vs gRPC vs GraphQL vs OData — сравнение: реализация на C#/.NET](07-comparison.md)
+- [SOAP: практика C#/.NET](08-soap.md)
 
 ## Связанный раздел
 
