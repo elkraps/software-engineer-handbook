@@ -7,14 +7,17 @@
 1. [ООП и принципы проектирования](../fundamentals/programming-principles/README.md).
 2. [Структуры данных](../fundamentals/data-structures/README.md) и [коллекции .NET](../languages/csharp-dotnet/collections/README.md).
 3. [CLR, типы и память](../languages/csharp-dotnet/clr/README.md).
-4. [Async/Await](../languages/csharp-dotnet/async-await/README.md).
-5. [Синхронизация](../languages/csharp-dotnet/synchronization/README.md) и [параллелизм](../languages/csharp-dotnet/parallelism/README.md).
-6. [ASP.NET Core](../languages/csharp-dotnet/aspnet-core/README.md) и [проектирование API](../backend/api-design/README.md).
-7. [Устройство баз данных](../backend/databases/README.md) и [LINQ, EF Core, Dapper](../languages/csharp-dotnet/data-access/README.md).
-8. [Тестирование](../engineering/testing/README.md).
-9. [Кеширование](../backend/caching/README.md).
-10. [Безопасность backend](../backend/security/README.md) и [практика ASP.NET Core](../languages/csharp-dotnet/security/README.md).
-11. [Микросервисы и распределённые системы](../architecture/microservices/README.md).
+4. [Буферы и владение памятью](../languages/csharp-dotnet/buffers/README.md).
+5. [Async/Await](../languages/csharp-dotnet/async-await/README.md).
+6. [Синхронизация](../languages/csharp-dotnet/synchronization/README.md) и [параллелизм](../languages/csharp-dotnet/parallelism/README.md).
+7. [Сети](../backend/networking/README.md) и [практика .NET](../languages/csharp-dotnet/networking/README.md).
+8. [ASP.NET Core](../languages/csharp-dotnet/aspnet-core/README.md) и [проектирование API](../backend/api-design/README.md).
+9. [Устройство баз данных](../backend/databases/README.md) и [LINQ, EF Core, Dapper](../languages/csharp-dotnet/data-access/README.md).
+10. [Тестирование](../engineering/testing/README.md).
+11. [Кеширование](../backend/caching/README.md).
+12. [Брокеры](../backend/messaging/README.md) и [клиенты .NET](../languages/csharp-dotnet/messaging/README.md).
+13. [Безопасность backend](../backend/security/README.md) и [практика ASP.NET Core](../languages/csharp-dotnet/security/README.md).
+14. [Микросервисы и распределённые системы](../architecture/microservices/README.md).
 
 Проверь пробелы по [чеклисту собеседования](../career/interviews/dotnet-checklist.md).
 

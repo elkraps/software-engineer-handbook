@@ -16,6 +16,10 @@
 - [Deployment: практика C#/.NET](08-deployment.md)
 - [GRASP в микросервисах и антипаттерны: практика C#/.NET](09-antipatterns.md)
 
+- [CQRS: практика C#/.NET](10-cqrs.md)
+- [Event Sourcing: практика C#/.NET](11-event-sourcing.md)
+- [Saga: практика C#/.NET](12-saga.md)
+
 ## Связанный раздел
 
 [Теория и реализации](../../../architecture/microservices/README.md).

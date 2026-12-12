@@ -242,6 +242,10 @@ app.UseForwardedHeaders(options);
 
 ## См. также
 
+- [Сети для backend](../../../backend/networking/README.md).
+- [WebSocket и SignalR](../networking/03-websockets-signalr.md).
+- [Pipelines и framing](../buffers/05-pipelines.md).
+
 - [02-request-lifecycle.md](02-request-lifecycle.md) — что происходит после того, как Kestrel создал `HttpContext`
 - [03-middleware.md](03-middleware.md) — как устроен pipeline, в который Kestrel передаёт управление
 

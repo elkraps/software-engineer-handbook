@@ -77,4 +77,4 @@ Refresh token передаётся только соответствующему
 
 ---
 
-← [OAuth 2.0 и OIDC](03-oauth-oidc.md) · [Оглавление раздела](README.md)
+← [OAuth 2.0 и OIDC](03-oauth-oidc.md) · [Оглавление раздела](README.md) · [Хранение и проверка паролей](05-passwords.md) →

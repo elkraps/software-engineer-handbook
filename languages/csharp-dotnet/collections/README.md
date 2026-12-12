@@ -28,4 +28,4 @@
 - [LINQ](../data-access/01-linq-core.md) — IEnumerable, IQueryable и deferred execution.
 - [CLR и память](../clr/README.md) — представление значений, ссылок и аллокации.
 
-Concurrent-коллекции здесь не пересказываются. `Span<T>`, `Memory<T>`, ArrayPool и unsafe-доступ к буферам требуют отдельного разбора владения и времени жизни.
+Concurrent-коллекции здесь не пересказываются. [Span, Memory, stackalloc, ArrayPool и Pipelines](../buffers/README.md) разобраны в отдельной серии о владении и времени жизни. Unsafe-доступ не входит в её рамки.

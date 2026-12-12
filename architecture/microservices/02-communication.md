@@ -95,6 +95,9 @@ message OrderReply {
 
 ## См. также
 
+- [Брокеры и обработка сообщений](../../backend/messaging/README.md) — подробная модель RabbitMQ и Kafka.
+- [Сети](../../backend/networking/README.md) — путь запроса и границы сетевых сбоев.
+
 - [Отказоустойчивость](04-reliability.md) — deadline, retry и перегрузка.
 - [Saga и Outbox](05-saga-outbox.md) — фиксация результата и сообщения.
 

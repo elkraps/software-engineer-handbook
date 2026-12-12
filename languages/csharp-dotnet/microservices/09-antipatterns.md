@@ -40,4 +40,4 @@ public interface IPaymentGateway
 
 ---
 
-← [Deployment: практика C#/.NET](08-deployment.md) · [Оглавление раздела](README.md)
+← [Deployment: практика C#/.NET](08-deployment.md) · [Оглавление раздела](README.md) · [CQRS](10-cqrs.md) →

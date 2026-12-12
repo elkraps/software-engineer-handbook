@@ -16,6 +16,10 @@
 - [Deployment](08-deployment.md)
 - [GRASP в микросервисах и антипаттерны](09-antipatterns.md)
 
+- [CQRS](10-cqrs.md)
+- [Event Sourcing](11-event-sourcing.md)
+- [Saga](12-saga.md)
+
 ## Связанный раздел
 
 [Теория и реализации](../../languages/csharp-dotnet/microservices/README.md).

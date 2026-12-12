@@ -36,6 +36,8 @@ public sealed record ChargePayment(
 
 ## Saga — Orchestration
 
+[Подробно: состояния Saga, неизвестный результат и компенсации](12-saga.md).
+
 Чистая функция перехода показывает логику без привязки к библиотеке state machine:
 
 ```csharp

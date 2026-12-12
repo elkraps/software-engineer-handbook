@@ -6,6 +6,7 @@
 
 - [CLR](clr/README.md) — типы, память, JIT и сборка мусора.
 - [Коллекции](collections/README.md) — устройство, сложность, сравнение ключей и выбор контейнера.
+- [Буферы и память](buffers/README.md) — Span, Memory, stackalloc, ArrayPool и Pipelines.
 - [Async/Await](async-await/README.md) — Task, state machine и отмена операций.
 - [Синхронизация](synchronization/README.md) — примитивы, memory model и concurrent-коллекции.
 - [Параллелизм](parallelism/README.md) — TPL, PLINQ и Dataflow.
@@ -14,6 +15,8 @@
 
 ## Практика и библиотеки
 
+- [Сети](networking/README.md) — HttpClient, таймауты, WebSocket и SignalR.
+- [Брокеры](messaging/README.md) — RabbitMQ.Client, Confluent.Kafka и lifecycle consumer.
 - [Тестирование](testing/README.md)
 - [Микросервисы](microservices/README.md)
 - [Принципы программирования и паттерны](design/README.md)

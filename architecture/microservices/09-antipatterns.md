@@ -83,4 +83,4 @@ Orders зависит от операции платежа, а не структ
 
 ---
 
-← [Deployment](08-deployment.md) · [Оглавление раздела](README.md)
+← [Deployment](08-deployment.md) · [Оглавление раздела](README.md) · [CQRS](10-cqrs.md) →

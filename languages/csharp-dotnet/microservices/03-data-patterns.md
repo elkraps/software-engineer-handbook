@@ -13,6 +13,8 @@
 
 ## CQRS (Command Query Responsibility Segregation)
 
+[Подробно: модели, согласованность и проверка проекций](10-cqrs.md).
+
 Контекст: C# 12 / .NET 8; контракты хранилища ниже учебные, без стороннего mediator. Реализация persistence и транзакций намеренно вынесена за границу фрагмента.
 
 ```csharp
@@ -43,6 +45,8 @@ public sealed class PlaceOrderHandler(IOrderWrites writes)
 При асинхронной проекции FindAsync может временно вернуть null. Клиент различает «команда принята/записана» и «проекция обновилась». Не нужно повторно вызывать создание только из-за отставания чтения.
 
 ## Event Sourcing
+
+[Подробно: append, конкуренция, replay и snapshots](11-event-sourcing.md).
 
 Минимальный replay для нескольких событий заказа:
 
