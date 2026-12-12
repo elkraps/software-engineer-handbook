@@ -48,5 +48,3 @@
 ## Посещаемость репозитория
 
 [![Просмотры и популярные страницы за последние 14 дней](assets/traffic.svg)](https://github.com/elkraps/software-engineer-handbook/graphs/traffic)
-
-Обновляется ежедневно. Учитывает просмотры репозитория на GitHub; посещения сайта GitHub Pages сюда не входят.
