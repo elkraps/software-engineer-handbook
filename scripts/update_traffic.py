@@ -23,7 +23,7 @@ def fetch(repository, endpoint, token):
 def render(views, paths, updated, pending=False):
     days = views['views']
     maximum = max((day['count'] for day in days), default=0) or 1
-    height = 500 + 54 * max(1, min(len(paths), 10))
+    height = 500 + 54 * max(1, min(len(paths), 5))
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 {height}" role="img" aria-labelledby="title desc">',
              '<title id="title">Repository traffic · last 14 days</title>',
              '<desc id="desc">Daily repository views and top pages. GitHub Pages visits are excluded.</desc>',
@@ -42,8 +42,7 @@ def render(views, paths, updated, pending=False):
     text(36, 72, 'How readers explore the handbook on GitHub', 14, '#9da7b3')
     for x, label, value, color in (
         (36, 'Views', views['count'], '#79b8ff'),
-        (340, 'Unique visitors', views['uniques'], '#56d4bd'),
-        (644, 'Daily peak', max((d['count'] for d in days), default=0), '#e6edf3'),
+        (500, 'Unique visitors', views['uniques'], '#56d4bd'),
     ):
         text(x, 116, label, 13, '#9da7b3')
         text(x, 160, '—' if pending else f'{value:,}', 36, color, 600)
@@ -57,26 +56,35 @@ def render(views, paths, updated, pending=False):
             y = 370 - fraction * 120
             line(68, y, 924, y)
             text(52, y+4, f'{maximum*fraction:g}', 11, '#9da7b3', anchor='end')
-        step = 840 / len(days)
-        for i, day in enumerate(days):
-            bar_height = day['count'] / maximum * 120
-            x = 76 + i * step
-            width = min(36, step * 0.6)
-            parts.append(f'<rect x="{x:.1f}" y="{370-bar_height:.1f}" width="{width:.1f}" height="{bar_height:.1f}" rx="4" fill="#79b8ff"><title>{escape(day["timestamp"][:10])}: {day["count"]} views</title></rect>')
+        step = 840 / max(1, len(days)-1)
+        points = [(76 + i*step if len(days)>1 else 496,
+                   370 - day['count']/maximum*120) for i, day in enumerate(days)]
+        curve = 'M' + ' L'.join(f'{x:.1f} {y:.1f}' for x, y in points)
+        parts.append('<defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#79b8ff" stop-opacity="0.3"/><stop offset="1" stop-color="#79b8ff" stop-opacity="0.02"/></linearGradient></defs>')
+        if len(points)>1:
+            parts.append(f'<path d="{curve} L{points[-1][0]:.1f} 370 L{points[0][0]:.1f} 370 Z" fill="url(#area)"/>')
+            parts.append(f'<path d="{curve}" fill="none" stroke="#79b8ff" stroke-width="3" stroke-linejoin="round"/>')
+        for i, (day, (x, y)) in enumerate(zip(days, points)):
+            parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="#0d1117" stroke="#79b8ff" stroke-width="2"><title>{escape(day["timestamp"][:10])}: {day["count"]} views</title></circle>')
             if len(days) <= 7 or i % 2 == 0 or i == len(days)-1:
-                text(x+width/2, 395, day['timestamp'][5:10], 11, '#9da7b3', anchor='middle')
+                text(x, 395, day['timestamp'][5:10], 11, '#9da7b3', anchor='middle')
+
     else:
         text(36, 302, 'No views reported in this period.', 16, '#9da7b3')
     line(36, 420, 924, 420)
-    text(36, 455, 'Popular pages', 17, weight=600)
+    text(36, 455, 'Most read · top 5', 17, weight=600)
     text(924, 455, 'Views / visitors', 12, '#9da7b3', anchor='end')
-    path_max = max((item['count'] for item in paths[:10]), default=0) or 1
-    for i, item in enumerate(paths[:10]):
+    path_max = max((item['count'] for item in paths[:5]), default=0) or 1
+    for i, item in enumerate(paths[:5]):
         y = 490 + i * 54
-        label = item['path']
-        if len(label) > 82:
-            label = label[:79] + '…'
-        text(36, y, label, 13)
+        path = item['path']
+        label = item.get('title', '').split(' · ')[0].strip() or path
+        # Keep the original path available to assistive readers and SVG viewers.
+        parts.append(f'<desc>{escape(path)}</desc>')
+        if len(label) > 74:
+            label = label[:71] + '…'
+        text(36, y, i+1, 13, '#9da7b3')
+        text(62, y, label, 14, weight=500)
         text(924, y, f"{item['count']:,} / {item['uniques']:,}", 13, '#9da7b3', anchor='end')
         parts.append(f'<rect x="36" y="{y+10}" width="888" height="4" rx="2" fill="#21262d"/>')
         parts.append(f'<rect x="36" y="{y+10}" width="{888*item["count"]/path_max:.1f}" height="4" rx="2" fill="#56d4bd"/>')

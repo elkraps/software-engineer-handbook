@@ -30,6 +30,19 @@ class TrafficTests(unittest.TestCase):
         self.assertIn('4 / 2', text)
         self.assertNotIn('<script>', svg)
 
+    def test_ranking_shows_five_titles_and_chart_has_area(self):
+        svg = traffic.render(
+            {'views': [{'timestamp': '2026-12-12T00:00:00Z', 'count': 4},
+                       {'timestamp': '2026-12-13T00:00:00Z', 'count': 6}],
+             'count': 10, 'uniques': 7},
+            [{'path': f'/page-{i}', 'title': f'Document {i}', 'count': 10-i,
+              'uniques': 1} for i in range(6)], '2026-12-13')
+        ElementTree.fromstring(svg)
+        self.assertIn('Document 4', svg)
+        self.assertNotIn('Document 5', svg)
+        self.assertIn('fill="url(#area)"', svg)
+        self.assertNotIn('Daily peak', svg)
+
 
 if __name__ == '__main__':
     unittest.main()
