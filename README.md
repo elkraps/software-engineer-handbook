@@ -21,7 +21,7 @@
 | Пройти путь .NET backend | [Маршрут обучения](learning-paths/dotnet-backend.md) |
 | Разобраться в общих backend-механизмах | [Основы backend](learning-paths/backend-fundamentals.md) |
 | Лучше проектировать системы | [Архитектура](architecture/README.md) |
-| Подготовиться к собеседованию | [Подготовка к интервью](career/interviews/README.md) |
+| Подготовиться к собеседованию | [Подготовка к интервью](resources/career/interviews/README.md) |
 
 ## База знаний
 
@@ -37,9 +37,9 @@
 | [Инженерные практики](engineering/README.md) | Подходы к тестированию, тестовые данные и антипаттерны |
 | [AI и агенты](ai/README.md) | LLM, tool use, harness, MCP, RAG и память |
 
-## Карьера и ресурсы
+## Ресурсы
 
-- [Поиск работы](career/job-search.md) · [Вакансии](resources/vacancies.md)
+- [Поиск работы](resources/career/job-search.md) · [Вакансии](resources/career/vacancies.md)
 - [Книги](resources/books.md) · [Курсы](resources/courses.md) · [Статьи](resources/articles.md) · [Видео](resources/videos.md)
 
 ## Как внести вклад

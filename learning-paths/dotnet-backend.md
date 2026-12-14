@@ -19,7 +19,7 @@
 13. [Безопасность backend](../backend/security/README.md) и [практика ASP.NET Core](../languages/csharp-dotnet/security/README.md).
 14. [Микросервисы и распределённые системы](../architecture/microservices/README.md).
 
-Проверь пробелы по [чеклисту собеседования](../career/interviews/dotnet-checklist.md).
+Проверь пробелы по [чеклисту собеседования](../resources/career/interviews/dotnet-checklist.md).
 
 ## Реализации на .NET
 

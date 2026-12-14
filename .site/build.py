@@ -18,7 +18,7 @@ from markdown_it import MarkdownIt
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parent
 DOCS = HERE / ".build/docs"
-ORDER = ["fundamentals", "languages", "backend", "fintech", "architecture", "engineering", "ai", "learning-paths", "career", "resources"]
+ORDER = ["fundamentals", "languages", "backend", "fintech", "architecture", "engineering", "ai", "learning-paths", "resources"]
 LABELS = {"languages": "Языки", "csharp-dotnet": "C# / .NET"}
 PARSER = MarkdownIt()
 
