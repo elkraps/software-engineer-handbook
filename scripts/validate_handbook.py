@@ -201,7 +201,7 @@ class Validator:
         for path in self.docs:
             if CHAPTER.match(path.name):
                 groups[path.parent].append(path)
-            elif path.name not in {"README.md", "INDEX.md"} and path.relative_to(self.root).parts[0] in {"backend", "fundamentals", "architecture", "engineering", "ai", "languages"}:
+            elif path.name not in {"README.md", "INDEX.md"} and path.relative_to(self.root).parts[0] in {"backend", "fintech", "fundamentals", "architecture", "engineering", "ai", "languages"}:
                 groups.setdefault(path.parent, [])
         for parent, chapters in sorted(groups.items()):
             chapters.sort(key=lambda p: (int(CHAPTER.match(p.name)[1]), p.name))
@@ -223,7 +223,7 @@ class Validator:
                 self.fences(doc)
             if "language" in self.checks:
                 relative = path.relative_to(self.root)
-                if relative.parts[0] in {"fundamentals", "backend", "architecture", "engineering", "ai"}:
+                if relative.parts[0] in {"fundamentals", "backend", "fintech", "architecture", "engineering", "ai"}:
                     for token in doc.tokens:
                         if token.type == "fence" and token.info.split() and token.info.split()[0].lower() in {"csharp", "cs", "c#"}:
                             self.add(path, token.map[0] + 1, "language-specific-code", "C# code belongs in languages/csharp-dotnet")

@@ -90,7 +90,7 @@ class WebsiteProjectionTests(unittest.TestCase):
     def test_root_navigation_excludes_tools_and_keeps_chapter_order(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for rel in ["README.md", "backend/README.md", "backend/02-second.md", "backend/01-first.md", "scripts/secret.md"]:
+            for rel in ["README.md", "backend/README.md", "backend/02-second.md", "backend/01-first.md", "fintech/README.md", "fintech/01-money.md", "scripts/secret.md"]:
                 p = root / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text("# " + p.stem + "\n")
@@ -98,6 +98,7 @@ class WebsiteProjectionTests(unittest.TestCase):
                 result = builder.navigation(root)
             rendered = str(result)
             self.assertNotIn("scripts", rendered)
+            self.assertIn("fintech/01-money.md", rendered)
             self.assertLess(rendered.index("01-first.md"), rendered.index("02-second.md"))
 
 

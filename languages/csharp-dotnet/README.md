@@ -17,6 +17,7 @@
 
 - [Сети](networking/README.md) — HttpClient, таймауты, WebSocket и SignalR.
 - [Брокеры](messaging/README.md) — RabbitMQ.Client, Confluent.Kafka и lifecycle consumer.
+- [Финтех](fintech/README.md) — точность денежных вычислений и округление.
 - [Тестирование](testing/README.md)
 - [Микросервисы](microservices/README.md)
 - [Принципы программирования и паттерны](design/README.md)
