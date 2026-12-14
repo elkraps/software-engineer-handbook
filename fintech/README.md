@@ -20,7 +20,3 @@
 - [Outbox и Inbox](../architecture/microservices/05-saga-outbox.md) — согласование локальной записи и сообщений.
 
 Примеры помогают выбирать модели и понимать их ограничения. Форматы документов, полномочия подписи и смысл внешних статусов определяются контрактом конкретного банка. Валютная конверсия, трейдинг и регуляторный учёт здесь отдельно не разбираются.
-
-## Источники
-
-[Fintech Engineering Handbook](https://w.pitula.me/fintech-engineering-handbook/) — Voytek Pitula, © 2026, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); [лицензия источника](https://github.com/Krever/fintech-engineering-handbook/blob/main/LICENSE). Содержание, структура и язык изложения изменены и дополнены. Ссылки на документацию банков, провайдеров и платформ приведены рядом с соответствующими объяснениями.
