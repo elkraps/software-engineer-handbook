@@ -1,0 +1,17 @@
+Local preview from the repository root (Python 3.14, Node 24, Pandoc 3,
+Chromium dependencies and Cyrillic fonts). Use a Python virtual environment.
+Keep dependencies and output outside the Markdown inventory.
+
+tools=$(mktemp -d)
+cp -R .book "$tools/book"
+python -m pip install -r .book/requirements.txt
+python scripts/validate_handbook.py --root .
+python -B -m unittest discover -s .book
+npm ci --prefix "$tools/book"
+python "$tools/book/build.py" v0.0.0-preview --root . --output "$tools/output"
+ls "$tools/output"/*.pdf "$tools/output"/*.epub
+
+Use a fresh output directory for each build. Validate with Poppler and EPUBCheck
+as in .github/workflows/release.yml. Only distribute the PDF and EPUB.
+A pushed version tag such as v1.2.0 publishes both files from the tagged commit.
+Existing releases are never overwritten. A local tag alone does not publish.

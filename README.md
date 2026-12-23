@@ -8,7 +8,7 @@
 
 [![Telegram](https://img.shields.io/badge/Telegram-@elkraps__sandbox-26A5E4?logo=telegram&logoColor=white)](https://t.me/elkraps_sandbox)
 
-[Читать на сайте](https://elkraps.github.io/software-engineer-handbook/) · [Начать изучение](#с-чего-начать) · [База знаний](#база-знаний) · [Как внести вклад](#как-внести-вклад)
+[Скачать PDF и EPUB](https://github.com/elkraps/software-engineer-handbook/releases/latest) · [Читать на сайте](https://elkraps.github.io/software-engineer-handbook/) · [Начать изучение](#с-чего-начать) · [База знаний](#база-знаний) · [Как внести вклад](#как-внести-вклад)
 
 </div>
 

@@ -1,0 +1,31 @@
+/* Leave page dimensions, margins, font family and base size to the reader. */
+body { line-height: 1.5; overflow-wrap: anywhere; word-wrap: break-word; }
+h1, h2, h3, h4 { line-height: 1.2; break-after: avoid; text-align: left; }
+h1 { font-size: 1.65em; }
+h2 { font-size: 1.3em; margin-top: 1.45em; }
+h3 { font-size: 1.1em; }
+a { color: #00646b; text-decoration: underline; }
+ul, ol { padding-left: 1.45em; }
+li { margin-bottom: .35em; }
+blockquote { margin: 1em 0; padding-left: .8em; border-left: .2em solid #359b96; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .92em; }
+td, th { border: 1px solid #89999e; padding: .35em; vertical-align: top; text-align: left; }
+th { background-color: rgba(54,150,148,.14); }
+tr { break-inside: avoid; }
+figure { margin: 1em 0; }
+img { display: block; margin: auto; max-width: 100%; height: auto; object-fit: contain; }
+code { font-family: monospace; font-size: .9em; }
+pre, pre.sourceCode, pre.sourceCode code, pre.sourceCode code > span {
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+  text-align: left; hyphens: none;
+}
+pre { padding: .55em; margin: .8em 0; background: rgba(120,140,155,.1); }
+@media (prefers-color-scheme: dark) {
+  body { background-color: #182129; color: #edf1f4; }
+  a { color: #80dcd3; }
+  pre code span { color: inherit !important; }
+}
+.chapter { font-size: 1.55em; }
+h5, h6 { text-align: left; line-height: 1.25; margin: 1.3em 0 .5em; font-size: 1.08em; break-after: avoid; }
+h5 { font-size: 1.25em; }
+nav ol { list-style: none; padding-left: 1em; }

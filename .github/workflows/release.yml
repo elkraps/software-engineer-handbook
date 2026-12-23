@@ -1,0 +1,76 @@
+name: Release handbook
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: handbook-release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install publishing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc poppler-utils fonts-dejavu fonts-noto-color-emoji
+          python -m pip install -r .book/requirements.txt
+          curl -fsSL https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip -o "$RUNNER_TEMP/check.zip"
+          echo "6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5  $RUNNER_TEMP/check.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/check.zip" -d "$RUNNER_TEMP"
+      - name: Validate sources and build both editions
+        run: |
+          python scripts/validate_handbook.py --root .
+          npm ci --prefix .book
+          python -B -m unittest discover -s .book
+          python .book/build.py "$GITHUB_REF_NAME" --output .book/dist
+          pdfinfo .book/dist/*.pdf
+          pdftotext .book/dist/*.pdf "$RUNNER_TEMP/book.txt"
+          grep -q 'Содержание' "$RUNNER_TEMP/book.txt"
+          java -jar "$RUNNER_TEMP/epubcheck-5.3.0/epubcheck.jar" .book/dist/*.epub
+          mkdir -p "$RUNNER_TEMP/epub-proof"
+          node .book/check-epub.mjs .book/dist/*.epub "$RUNNER_TEMP/epub-proof"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epub-preview
+          path: ${{ runner.temp }}/epub-proof/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: editions
+          if-no-files-found: error
+          path: |
+            .book/dist/*.pdf
+            .book/dist/*.epub
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: editions
+          path: editions
+      - name: Publish verified editions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pdf="editions/software-engineer-handbook-$GITHUB_REF_NAME.pdf"
+          epub="editions/software-engineer-handbook-$GITHUB_REF_NAME.epub"
+          test -s "$pdf" && test -s "$epub" || exit 1
+          gh release create "$GITHUB_REF_NAME" "$pdf" "$epub" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Software Engineer Handbook $GITHUB_REF_NAME" --generate-notes
