@@ -33,7 +33,7 @@
 | [C# и .NET](languages/csharp-dotnet/README.md) | CLR, коллекции, async/await, многопоточность, ASP.NET Core, LINQ и EF Core |
 | [Backend](backend/README.md) | Сети, API, брокеры, базы данных, кеширование, консистентность и безопасность |
 | [Финтех](fintech/README.md) | Деньги, учёт операций, резервы, банковские платежи и сверка |
-| [Архитектура](architecture/README.md) | Паттерны, микросервисы, распределённые системы и надёжность |
+| [Архитектура](architecture/README.md) | DDD, проектирование приложений, микросервисы, распределённые системы и надёжность |
 | [Инженерные практики](engineering/README.md) | Подходы к тестированию, тестовые данные и антипаттерны |
 | [AI и агенты](ai/README.md) | LLM, tool use, harness, MCP, RAG и память |
 

@@ -209,12 +209,13 @@
 ## 10. DDD и архитектурные паттерны
 
 ### Основы DDD
-- [ ] Что такое DDD? Bounded Context, Ubiquitous Language — [architecture/microservices/01-architecture-paradigms.md](../../../architecture/microservices/01-architecture-paradigms.md)
-- [ ] Entity vs Value Object — в чём разница? Как определить?
-- [ ] Что такое Aggregate и Aggregate Root? Правила консистентности внутри агрегата
-- [ ] Что такое Domain Event? Как публиковать и обрабатывать?
-- [ ] Что такое Repository в DDD? Чем отличается от Data Access Layer?
-- [ ] Что такое Application Service vs Domain Service?
+- [ ] Core, Supporting и Generic Subdomains: как выделить ядро бизнеса и чем поддомен отличается от Bounded Context? — [Поддомены и конкурентное преимущество](../../../architecture/ddd/02-subdomains.md)
+- [ ] Что такое DDD? Bounded Context, Ubiquitous Language — [DDD: язык, модель и границы](../../../architecture/ddd/01-modeling.md)
+- [ ] Entity vs Value Object — в чём разница? Как определить? — [Entity и Value Object](../../../architecture/ddd/03-entities-values.md)
+- [ ] Что такое Aggregate и Aggregate Root? Правила консистентности внутри агрегата — [Агрегаты](../../../architecture/ddd/04-aggregates.md)
+- [ ] Что такое Domain Event? Как публиковать и обрабатывать? — [Доменные события](../../../architecture/ddd/08-domain-events.md)
+- [ ] Что такое Repository в DDD? Чем отличается от Data Access Layer? — [Repository](../../../architecture/ddd/07-repositories.md)
+- [ ] Что такое Application Service vs Domain Service? — [Прикладной и доменный сервисы](../../../architecture/ddd/06-services.md)
 
 ### CQRS и Event Sourcing
 - [ ] Что такое CQRS? Зачем разделять модели чтения и записи? Когда оправдано? — [architecture/microservices/03-data-patterns.md](../../../architecture/microservices/03-data-patterns.md)
@@ -223,9 +224,9 @@
 - [ ] Что такое Outbox Pattern? Зачем нужен при работе с доменными событиями и внешними системами? — [architecture/microservices/05-saga-outbox.md](../../../architecture/microservices/05-saga-outbox.md)
 
 ### Clean Architecture
-- [ ] Слои Clean Architecture / Onion Architecture: Domain, Application, Infrastructure, Presentation
-- [ ] Vertical Slice Architecture — чем отличается от слоёв? Когда предпочтительнее?
-- [ ] Dependency Rule — почему зависимости должны идти внутрь?
+- [ ] Слои Clean Architecture / Onion Architecture: Domain, Application, Infrastructure, Presentation — [Слои приложения](../../../architecture/application-design/01-responsibilities.md), [Clean и Onion](../../../architecture/application-design/02-clean-onion-ports.md)
+- [ ] Vertical Slice Architecture — чем отличается от слоёв? Когда предпочтительнее? — [Vertical Slice](../../../architecture/application-design/04-vertical-slices.md)
+- [ ] Dependency Rule — почему зависимости должны идти внутрь? — [Правило зависимостей](../../../architecture/application-design/03-dependency-rule.md)
 
 ---
 

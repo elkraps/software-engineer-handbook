@@ -17,7 +17,9 @@
 11. [Кеширование](../backend/caching/README.md).
 12. [Брокеры](../backend/messaging/README.md) и [клиенты .NET](../languages/csharp-dotnet/messaging/README.md).
 13. [Безопасность backend](../backend/security/README.md) и [практика ASP.NET Core](../languages/csharp-dotnet/security/README.md).
-14. [Микросервисы и распределённые системы](../architecture/microservices/README.md).
+14. [DDD и моделирование предметной области](../architecture/ddd/README.md).
+15. [Проектирование приложений](../architecture/application-design/README.md) — слои, зависимости и вертикальные срезы.
+16. [Микросервисы и распределённые системы](../architecture/microservices/README.md).
 
 Проверь пробелы по [чеклисту собеседования](../resources/career/interviews/dotnet-checklist.md).
 
